@@ -15,22 +15,39 @@ namespace Allm.Ollama;
 /// are classified before it sees them. Thinking goes in <c>think</c>: a level for gpt-oss, a
 /// switch for other models. For Ollama's OpenAI layer (<c>/v1</c>) use the OpenAiCompatible kind.
 /// </summary>
-public sealed class OllamaProvider : ILlmProvider
+public sealed class OllamaProvider : ILlmProvider, IModelUnloadingProvider
 {
     public static readonly Uri DefaultUrl = new("http://localhost:11434/");
 
     private readonly OllamaApiClient _client;
+    private readonly HttpClient _http;
 
     public OllamaProvider(LlmEndpoint endpoint, HttpMessageHandler? handler = null)
     {
         Endpoint = endpoint;
-        var http = AllmHttp.CreateClient(handler, Name);
-        http.BaseAddress = AllmHttp.WithSlash(endpoint.BaseUrl ?? DefaultUrl);
+        var http = _http = AllmHttp.CreateClient(handler, Name);
+        http.BaseAddress = NativeRoot(endpoint.BaseUrl ?? DefaultUrl);
         if (!string.IsNullOrEmpty(endpoint.ApiKey)) http.DefaultRequestHeaders.Authorization = new("Bearer", endpoint.ApiKey);
         if (endpoint.Headers is { } h)
             foreach (var (k, v) in h)
                 http.DefaultRequestHeaders.TryAddWithoutValidation(k, v);
         _client = new OllamaApiClient(http, endpoint.Model ?? "");
+    }
+
+    /// <summary>The server root: a pasted OpenAI-layer address (…/v1) is accepted and trimmed.</summary>
+    internal static Uri NativeRoot(Uri u)
+    {
+        var s = AllmHttp.WithSlash(u).ToString();
+        foreach (var suffix in new[] { "/v1/", "/api/" })
+            if (s.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) s = s[..^(suffix.Length - 1)];
+        return new Uri(s);
+    }
+
+    /// <summary>Ollama unloads a model when asked to generate with keep_alive 0 (abook does this before image renders).</summary>
+    public async Task UnloadAsync(string model, CancellationToken cancellationToken)
+    {
+        using var content = new StringContent(JsonSerializer.Serialize(new { model, keep_alive = 0 }), System.Text.Encoding.UTF8, "application/json");
+        using var resp = await _http.PostAsync("api/generate", content, cancellationToken).ConfigureAwait(false);
     }
 
     public LlmEndpoint Endpoint { get; }

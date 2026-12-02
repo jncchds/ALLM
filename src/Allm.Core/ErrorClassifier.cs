@@ -184,7 +184,8 @@ public static partial class ErrorClassifier
             if (root.ValueKind == JsonValueKind.Array && root.GetArrayLength() > 0) root = root[0]; // Gemini sometimes wraps in []
             if (root.ValueKind != JsonValueKind.Object) return new(body, null, null, null, false, null);
 
-            if (!root.TryGetProperty("error", out var err)) return new(Str(root, "message") ?? Str(root, "detail") ?? body, Str(root, "code"), Str(root, "type"), null, false, null);
+            if (!root.TryGetProperty("error", out var err))
+                return new(Str(root, "message") ?? FastApiDetail(root) ?? body, Str(root, "code"), Str(root, "type"), null, false, null);
 
             // Ollama and llama.cpp: {"error": "text"}
             if (err.ValueKind == JsonValueKind.String) return new(err.GetString(), null, null, null, false, null);
@@ -222,6 +223,24 @@ public static partial class ErrorClassifier
         {
             return new(body, null, null, null, false, null);
         }
+    }
+
+    /// <summary>
+    /// FastAPI's <c>detail</c> (image servers): a string, a list of validation errors, an object
+    /// with <c>message</c>, or an OpenAI <c>{"error":{"message"}}</c> envelope (Unsloth Studio).
+    /// </summary>
+    private static string? FastApiDetail(JsonElement root)
+    {
+        if (!root.TryGetProperty("detail", out var d)) return null;
+        return d.ValueKind switch
+        {
+            JsonValueKind.String => d.GetString(),
+            JsonValueKind.Object => Str(d, "message")
+                ?? (d.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.Object ? Str(e, "message") : null)
+                ?? d.GetRawText(),
+            JsonValueKind.Array => string.Join("; ", d.EnumerateArray().Select(x => Str(x, "msg") ?? x.GetRawText())),
+            _ => null,
+        };
     }
 
     private static string? Str(JsonElement e, string name) =>

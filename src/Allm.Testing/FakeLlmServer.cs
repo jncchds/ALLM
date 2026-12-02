@@ -122,6 +122,12 @@ public sealed class FakeLlmServer : HttpMessageHandler
     {
         var fake = await ReadRequestAsync(request, cancellationToken).ConfigureAwait(false);
         _requests.Enqueue(fake);
+        if (fake.Dialect == FakeDialect.Ollama && fake.Path.EndsWith("/api/generate", StringComparison.Ordinal) && fake.Json?["keep_alive"]?.ToString() == "0")
+            // Ollama's unload request: generate with keep_alive 0 and no prompt.
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent($"{{\"model\":\"{fake.Json?["model"]}\",\"response\":\"\",\"done\":true,\"done_reason\":\"unload\"}}", System.Text.Encoding.UTF8, "application/json"),
+            };
         var reply = Pick(fake);
         if (reply.HeaderDelay > TimeSpan.Zero) await Task.Delay(reply.HeaderDelay, cancellationToken).ConfigureAwait(false);
         return FakeRenderer.Render(fake, reply, cancellationToken);

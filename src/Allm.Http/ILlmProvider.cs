@@ -32,6 +32,12 @@ public interface ILlmProvider
     Task<TranscriptionResponse> TranscribeAsync(TranscriptionRequest request, string model, CancellationToken cancellationToken);
 }
 
+/// <summary>A provider that can free a loaded model's memory on request (Ollama).</summary>
+public interface IModelUnloadingProvider
+{
+    Task UnloadAsync(string model, CancellationToken cancellationToken);
+}
+
 /// <summary>Helpers for providers.</summary>
 public static class ProviderSupport
 {

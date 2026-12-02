@@ -15,7 +15,7 @@ namespace Allm.Http;
 /// to the recorder, failures included (LLM-025). User cancellation is never retried or reported
 /// as an error (LLM-018).
 /// </summary>
-public sealed class LlmClient : ILlmChatClient, ILlmEmbeddingClient, ILlmModelLister, ILlmTranscriptionClient
+public sealed class LlmClient : ILlmChatClient, ILlmEmbeddingClient, ILlmModelLister, ILlmTranscriptionClient, ILlmModelUnloader
 {
     private readonly AllmClientOptions _options;
 
@@ -255,6 +255,28 @@ public sealed class LlmClient : ILlmChatClient, ILlmEmbeddingClient, ILlmModelLi
             if (!Provider.SupportsTranscription) throw ProviderSupport.NotSupported(Provider.Name, "transcription");
             await BeforeCallAsync(model, request.Purpose, 0, call, cancellationToken).ConfigureAwait(false);
             return await RetryAsync(ct => Provider.TranscribeAsync(request, model, ct), Endpoint.EffectiveTimeout, call, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e)
+        {
+            throw call.Fail(e, cancellationToken);
+        }
+        finally
+        {
+            await call.RecordAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Asks the server to free the model's memory. False when the provider has no such request.</summary>
+    public async Task<bool> UnloadAsync(string? model = null, CancellationToken cancellationToken = default)
+    {
+        if (Provider is not IModelUnloadingProvider unloading) return false;
+        var call = new CallState(this, LlmOperation.Unload, null, model ?? Endpoint.Model, false);
+        try
+        {
+            var m = RequireModel(model, "unload");
+            call.Model = m;
+            await RetryAsync(async ct => { await unloading.UnloadAsync(m, ct).ConfigureAwait(false); return true; }, TimeSpan.FromSeconds(60), call, cancellationToken).ConfigureAwait(false);
+            return true;
         }
         catch (Exception e)
         {

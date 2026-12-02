@@ -1,6 +1,6 @@
 namespace Allm;
 
-public enum LlmOperation { Chat, Stream, Embed, Transcribe, ListModels }
+public enum LlmOperation { Chat, Stream, Embed, Transcribe, ListModels, GenerateImage, Unload }
 
 public enum LlmCallStatus { Ok, Failed, Cancelled }
 
@@ -12,7 +12,11 @@ public enum LlmCallStatus { Ok, Failed, Cancelled }
 public sealed record LlmCallRecord
 {
     public required LlmOperation Operation { get; init; }
-    public required LlmProviderKind Provider { get; init; }
+    /// <summary>The LLM provider; null for image generation calls.</summary>
+    public LlmProviderKind? Provider { get; init; }
+
+    /// <summary>The image server, for <see cref="LlmOperation.GenerateImage"/> calls.</summary>
+    public ImageProviderKind? ImageProvider { get; init; }
 
     /// <summary>Host and path of the endpoint, no query string and no key.</summary>
     public required string Endpoint { get; init; }
