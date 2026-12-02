@@ -26,6 +26,7 @@ public class OpenAiCompatibleWireTests
     [InlineData(LlmProviderKind.OpenAiCompatible)]
     [InlineData(LlmProviderKind.OpenRouter)]
     [InlineData(LlmProviderKind.GeminiOpenAi)]
+    [InlineData(LlmProviderKind.OpenAi)]
     public async Task Every_sampling_parameter_is_sent(LlmProviderKind kind) // LLM-020
     {
         var server = new FakeLlmServer();

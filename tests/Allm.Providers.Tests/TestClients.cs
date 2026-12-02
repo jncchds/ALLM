@@ -21,6 +21,7 @@ internal static class TestClients
     public static ILlmProvider Provider(LlmEndpoint e, HttpMessageHandler handler) => e.Kind switch
     {
         LlmProviderKind.OpenAiCompatible or LlmProviderKind.OpenRouter or LlmProviderKind.GeminiOpenAi => new OpenAiCompatibleProvider(e, handler),
+        LlmProviderKind.OpenAi => new Allm.OpenAI.OpenAiProvider(e, handler),
         _ => throw new NotSupportedException(e.Kind.ToString()),
     };
 

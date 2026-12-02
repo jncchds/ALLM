@@ -14,6 +14,17 @@ public class ConformanceTests
     {
         var server = new FakeLlmServer();
         var client = TestClients.Create(server, kind);
-        Assert.Null(await Conformance.CheckAsync(Quirks.Get(quirk), server, client, client, TestContext.Current.CancellationToken));
+        if (await Conformance.CheckAsync(Quirks.Get(quirk), server, client, client, TestContext.Current.CancellationToken) is { } failure) Assert.Fail(failure);
+    }
+
+    public static IEnumerable<object[]> Sdk => TestClients.Matrix([LlmProviderKind.OpenAi]);
+
+    [Theory]
+    [MemberData(nameof(Sdk))]
+    public async Task Sdk_providers_handle(LlmProviderKind kind, string quirk)
+    {
+        var server = new FakeLlmServer();
+        var client = TestClients.Create(server, kind);
+        if (await Conformance.CheckAsync(Quirks.Get(quirk), server, client, client, TestContext.Current.CancellationToken) is { } failure) Assert.Fail(failure);
     }
 }
