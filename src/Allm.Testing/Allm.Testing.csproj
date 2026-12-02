@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <RootNamespace>Allm.Testing</RootNamespace>
+    <Description>Allm testing kit: FakeLlmServer, an in-process HttpMessageHandler (and optional local HTTP listener) that speaks the OpenAI, Ollama, Gemini and Anthropic wire formats and reproduces the provider quirks in the Allm known-issue catalogue, plus the conformance quirk list.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Allm.Core\Allm.Core.csproj" />
+  </ItemGroup>
+</Project>

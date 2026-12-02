@@ -1,0 +1,342 @@
+{
+  "about": "The Allm known-issue catalogue. One entry per LLM bug our projects hit. 'detect' patterns are extended regular expressions run over C# files by tools/allm-check.mjs; a hit means 'look here', not 'this is a bug'. 'quirks' name the Allm.Testing conformance cases that reproduce the issue. Keep the ids in step with src/Allm.Core/KnownIssues.cs (a test checks).",
+  "issues": [
+    {
+      "id": "LLM-001",
+      "title": "Timeouts",
+      "appliesWhen": "Any call through the OpenAI .NET SDK, or any streamed call with a total timeout.",
+      "symptom": "Long calls cut off at exactly 100 s; long streams cut off by a total timer while still producing tokens.",
+      "detect": [
+        { "pattern": "new OpenAIClient\\(|new ChatClient\\(|OpenAIClientOptions", "meaning": "OpenAI SDK client: is NetworkTimeout set from config?" },
+        { "pattern": "\\.Timeout\\s*=\\s*TimeSpan", "meaning": "HttpClient.Timeout: does it also bound streamed bodies?" }
+      ],
+      "fix": "Allm never uses HttpClient.Timeout: a per-call deadline for one-shot calls, a time-to-first-chunk limit plus an idle timer for streams. The OpenAI SDK's NetworkTimeout is set to infinite and Allm's own timers apply.",
+      "firstFixed": "abook 4a9eedc, adnd 2dba9dc",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": ["StreamStalls", "StreamOk"]
+    },
+    {
+      "id": "LLM-002",
+      "title": "Thinking eats the output cap",
+      "appliesWhen": "Gemini thinking models; local reasoning models with a tight max_tokens.",
+      "symptom": "JSON cut off mid-string; empty content with all output in reasoning.",
+      "detect": [
+        { "pattern": "maxOutputTokens|thinkingBudget", "meaning": "Is the thinking budget added to maxOutputTokens?" },
+        { "pattern": "max_tokens|MaxOutputTokenCount|num_predict", "meaning": "Is reasoning set explicitly next to a tight cap?" }
+      ],
+      "fix": "Gemini: maxOutputTokens is raised by the thinking budget. Reasoning effort is sent explicitly on every provider when the request sets it.",
+      "firstFixed": "adate 3dbd85a, DebtBot 7f30de8, adnd 2dba9dc",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": []
+    },
+    {
+      "id": "LLM-003",
+      "title": "Gemma on Google",
+      "appliesWhen": "A Gemma model on Google AI Studio, native or OpenAI-compatible.",
+      "symptom": "HTTP 400 on thinkingConfig or reasoning_effort; a leading <thought> block in the prose.",
+      "detect": [
+        { "pattern": "thinkingConfig|reasoning_effort", "meaning": "Sent for Gemma on Google?" },
+        { "pattern": "generativelanguage\\.googleapis\\.com", "meaning": "Google endpoint: is the Gemma case handled?" }
+      ],
+      "fix": "No thinkingConfig and no reasoning_effort for gemma-* on Google; <thought> is stripped with the other think tags.",
+      "firstFixed": "adate 406e544, b69e6f5",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": ["ThinkInContent"]
+    },
+    {
+      "id": "LLM-004",
+      "title": "Unsupported parameters",
+      "appliesWhen": "Gateways and local servers; reasoning models that refuse temperature; servers without json_schema.",
+      "symptom": "Every call fails with 400/422 once one parameter is not accepted.",
+      "detect": [
+        { "pattern": "json_schema|CreateJsonSchemaFormat|ForJsonSchema", "meaning": "Is there a fallback when json_schema is refused?" },
+        { "pattern": "Temperature\\s*=\\s*0?\\.[0-9]", "meaning": "Fixed temperature: refused by reasoning models?" },
+        { "pattern": "reasoning_effort|ReasoningEffortLevel", "meaning": "Is a refusal remembered per endpoint and model?" }
+      ],
+      "fix": "ParamFallback: on a 400/422 naming a parameter, resend once without it (json_schema degrades to JSON mode) and remember it per endpoint and model. The answer's Notes say what was dropped.",
+      "firstFixed": "adnd efac661, abook and adnd Gemini",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": ["ReasoningParamRejected", "TemperatureRejected", "JsonSchemaRejected"]
+    },
+    {
+      "id": "LLM-005",
+      "title": "Per-day quota is not busy",
+      "appliesWhen": "Free tiers (Gemini, OpenRouter free models), any 429.",
+      "symptom": "Retrying a spent daily quota burns the rest of it; busy errors fail a whole run; Retry-After ignored.",
+      "detect": [
+        { "pattern": "429|TooManyRequests", "meaning": "Is a per-day 429 told apart from a per-minute one?" },
+        { "pattern": "IsTransient|ShouldRetry|retry", "meaning": "One retry budget for busy and rate limit?" }
+      ],
+      "fix": "QuotaExhausted is never retried and closes the QuotaGate for the endpoint; RateLimited and Busy retry on separate budgets with backoff and Retry-After (capped).",
+      "firstFixed": "adate f407a67, cfd1fd0",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": ["QuotaPerDay", "RateLimitedThenOk", "BusyThenOk"]
+    },
+    {
+      "id": "LLM-006",
+      "title": "Truncation is silent",
+      "appliesWhen": "Every call with a token cap.",
+      "symptom": "A cut-off answer is reported as a parse error, or a cut-off array is saved as complete.",
+      "detect": [
+        { "pattern": "JsonSerializer\\.Deserialize|JsonDocument\\.Parse", "meaning": "Is finish_reason checked before parsing model output?" },
+        { "pattern": "finish_reason|FinishReason|finishReason", "meaning": "Present: good. Absent next to a parse: look." }
+      ],
+      "fix": "LlmResponse.FinishReason is normalised for every provider and IsTruncated is set; PartialJson.SalvageArray recovers complete elements; ValidateAndRetry treats truncation as a rejection.",
+      "firstFixed": "achat 4247bf3, abook 809a470",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": ["Truncated", "ContextTooLong"]
+    },
+    {
+      "id": "LLM-007",
+      "title": "200 with an error body",
+      "appliesWhen": "Any OpenAI-shaped call through a gateway (OpenRouter, LiteLLM, LM Studio): chat, stream, embeddings.",
+      "symptom": "KeyNotFoundException or an opaque parse error instead of the provider's message.",
+      "detect": [
+        { "pattern": "choices\\[0\\]|GetProperty\\(\"choices\"\\)|\\[\"choices\"\\]", "meaning": "choices[0] read without an error check?" },
+        { "pattern": "GetProperty\\(\"data\"\\)|data\\[0\\]", "meaning": "embedding data read without an error check?" }
+      ],
+      "fix": "Every OpenAI-shaped body (one-shot, each stream event, embeddings) is checked for an error object first; no choices is BadResponse.",
+      "firstFixed": "adnd 74dce00 (chat), DebtBot receipts",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": ["ErrorIn200", "EmptyChoices", "StreamErrorEvent"]
+    },
+    {
+      "id": "LLM-008",
+      "title": "tool_calls: [] beside content",
+      "appliesWhen": "LM Studio and other local servers with tools offered.",
+      "symptom": "About one call in six comes back empty.",
+      "detect": [
+        { "pattern": "TryGetProperty\\(\"tool_calls\"", "meaning": "Is content read even when tool_calls is present?" }
+      ],
+      "fix": "Content is always read; text beside tool calls is kept and echoed.",
+      "firstFixed": "adnd f1b4713",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": ["EmptyToolCallsBesideContent"]
+    },
+    {
+      "id": "LLM-009",
+      "title": "Tool calls written as text",
+      "appliesWhen": "LM Studio + Gemma, Hermes/Qwen templates, Mistral, when the server does not parse calls.",
+      "symptom": "Tools never run; the raw marker reaches players.",
+      "detect": [
+        { "pattern": "tools|ChatTool|functionDeclarations", "meaning": "Tool path: is text content checked for call markers?" }
+      ],
+      "fix": "ToolTextSalvage recovers <|tool_call|>, <tool_call> and [TOOL_CALLS] forms for offered tools and strips the markers.",
+      "firstFixed": "adnd ba70572",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": ["ToolCallAsText"]
+    },
+    {
+      "id": "LLM-010",
+      "title": "Malformed tool arguments",
+      "appliesWhen": "Any tool call from a local model.",
+      "symptom": "One bad arguments string fails the whole call.",
+      "detect": [
+        { "pattern": "Deserialize.*[Aa]rguments|Parse\\(.*[Aa]rguments", "meaning": "Arguments parsed without a try?" }
+      ],
+      "fix": "LlmToolCall keeps the raw ArgumentsJson; Arguments is null when it is not JSON. ToolLoop answers such a call as refused.",
+      "firstFixed": "adnd OpenAI path, ahistory",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": ["MalformedToolArguments"]
+    },
+    {
+      "id": "LLM-011",
+      "title": "Offer tools only when needed",
+      "appliesWhen": "Small local models (Gemma) with a large tool list.",
+      "symptom": "Empty answers to questions that need no tool.",
+      "detect": [
+        { "pattern": "Tools\\s*=", "meaning": "Is the full tool list sent on every call?" }
+      ],
+      "fix": "Guidance (docs/guide.md): leave Tools null on calls that need none. ToolLoop sends tools only through the loop.",
+      "firstFixed": "adnd f920ff1 (inferred)",
+      "fixedIn": "docs",
+      "quirks": []
+    },
+    {
+      "id": "LLM-012",
+      "title": "Flat schemas for local runtimes",
+      "appliesWhen": "LM Studio / llama.cpp grammar compilation of tool or JSON schemas.",
+      "symptom": "Server aborts with 'bad allocation'; every later request fails until reload.",
+      "detect": [
+        { "pattern": "\"type\"\\s*:\\s*\"object\"[^}]*\"properties\"[^}]*\"type\"\\s*:\\s*\"object\"", "meaning": "Nested object in a schema literal?" }
+      ],
+      "fix": "SchemaCheck.FindNesting reports nesting before a call; FakeLlmServer.CrashOnNestedSchemas reproduces the crash in tests.",
+      "firstFixed": "ahistory 4b3a77e (partial)",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": []
+    },
+    {
+      "id": "LLM-013",
+      "title": "Model output is untrusted JSON",
+      "appliesWhen": "Every structured answer, with or without JSON mode.",
+      "symptom": "Parse failures on fences, prose, 1.0 for ints, numbers as strings, trailing commas.",
+      "detect": [
+        { "pattern": "IndexOf\\('\\{'\\)|IndexOf\\(\"\\{\"\\)|LastIndexOf\\('\\}'\\)", "meaning": "First-{ to last-} slice?" },
+        { "pattern": "GetInt32\\(\\)", "meaning": "Strict int read of model output?" }
+      ],
+      "fix": "JsonExtract (balanced scan, fences), LenientJson (numbers as strings, 1.0 as int, trailing commas), validate after.",
+      "firstFixed": "abook 0279054, 8a0ca70, bf0dad7",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": ["FencedAndProseJson"]
+    },
+    {
+      "id": "LLM-014",
+      "title": "Silent parse failure is a failure",
+      "appliesWhen": "Any code that turns model output into data.",
+      "symptom": "No answers, no error, nothing counted.",
+      "detect": [
+        { "pattern": "catch\\s*(\\(\\s*JsonException[^)]*\\))?\\s*\\{\\s*return\\s+(null|default)", "meaning": "Parse failure returned as null?" }
+      ],
+      "fix": "JsonExtract.Deserialize throws BadResponse; TryDeserialize returns the reason.",
+      "firstFixed": "open in ANalyze",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": []
+    },
+    {
+      "id": "LLM-015",
+      "title": "Reasoning arrives in many places",
+      "appliesWhen": "Reasoning models on any server.",
+      "symptom": "<think> in parsed JSON or shown text; reasoning silently dropped.",
+      "detect": [
+        { "pattern": "reasoning_content", "meaning": "Only one field name read?" },
+        { "pattern": "<think>|</think>", "meaning": "Own think stripping: lone </think> handled?" }
+      ],
+      "fix": "Every provider fills LlmResponse.Reasoning from its channel (reasoning_content, reasoning, thinking, thought parts, thinking blocks) and from inline tags; Text never carries them.",
+      "firstFixed": "achat, abook, adate",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": ["ThinkInContent", "LoneCloseThink", "ReasoningSeparate", "ReasoningField"]
+    },
+    {
+      "id": "LLM-016",
+      "title": "Embedding hygiene",
+      "appliesWhen": "Every embedding call.",
+      "symptom": "Silent empty vectors; vectors attached to the wrong text; poor retrieval with nomic/e5.",
+      "detect": [
+        { "pattern": "/embeddings|EmbedAsync|GenerateEmbedding|api/embed", "meaning": "Sorted by index? Count checked? Prefixes? Blank model?" }
+      ],
+      "fix": "Blank model is a Configuration error; vectors sorted by index and counted; EmbeddingPrefixes applied by role; batching keeps order.",
+      "firstFixed": "adnd 74dce00, abook 97ccdf2, ahistory",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": ["ShuffledEmbeddings", "MissingEmbedding"]
+    },
+    {
+      "id": "LLM-017",
+      "title": "Sockets",
+      "appliesWhen": "High call volume, SDK clients built per call.",
+      "symptom": "Ephemeral port exhaustion, one leaked socket per call.",
+      "detect": [
+        { "pattern": "new HttpClient\\(", "meaning": "HttpClient per call or per attempt?" },
+        { "pattern": "new OllamaApiClient\\(\\s*\"|new OllamaApiClient\\(\\s*new Uri", "meaning": "OllamaSharp owning its own HttpClient?" }
+      ],
+      "fix": "One shared SocketsHttpHandler with a 5-minute connection lifetime for every client and SDK (AllmHttp.SharedHandler).",
+      "firstFixed": "adnd (inferred), ahistory",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": []
+    },
+    {
+      "id": "LLM-018",
+      "title": "Cancel is not timeout",
+      "appliesWhen": "Every call that takes a CancellationToken.",
+      "symptom": "A provider timeout looks like a user stop, or a user stop is retried.",
+      "detect": [
+        { "pattern": "catch \\((TaskCanceledException|OperationCanceledException)", "meaning": "Is ct.IsCancellationRequested checked?" }
+      ],
+      "fix": "A user cancel surfaces as OperationCanceledException, is not retried and is recorded as Cancelled; a provider timeout is LlmException(Timeout).",
+      "firstFixed": "abook dc54439, achat",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": ["StreamDrops"]
+    },
+    {
+      "id": "LLM-019",
+      "title": "Provider 401 is not a session 401",
+      "appliesWhen": "Web apps that pass provider errors to the browser.",
+      "symptom": "A rejected key signs the user out.",
+      "detect": [
+        { "pattern": "StatusCode\\(\\s*\\(int\\)\\s*\\w+\\.StatusCode|return\\s+StatusCode\\(", "meaning": "Provider status passed through?" }
+      ],
+      "fix": "Provider auth failures are LlmException(Auth); docs/guide.md shows mapping it to 502 with a reason.",
+      "firstFixed": "abook f778c79",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": ["Unauthorized"]
+    },
+    {
+      "id": "LLM-020",
+      "title": "Sampling parameters are actually sent",
+      "appliesWhen": "Every provider path.",
+      "symptom": "Config says temperature 0.3, the provider runs at its default.",
+      "detect": [
+        { "pattern": "Temperature|TopP|FrequencyPenalty|PresencePenalty", "meaning": "Each one copied into every provider request?" }
+      ],
+      "fix": "Each provider maps every LlmRequest parameter it supports; a test per provider checks the wire body. Parameters a provider cannot take are listed in the answer's Notes.",
+      "firstFixed": "adnd Ollama 2dba9dc",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": []
+    },
+    {
+      "id": "LLM-021",
+      "title": "Language costs tokens",
+      "appliesWhen": "Non-English output.",
+      "symptom": "Cyrillic answers cut off at caps tuned in English; ids translated.",
+      "detect": [
+        { "pattern": "MaxTokens\\s*=\\s*[0-9]{3,4}\\b", "meaning": "Fixed cap: is it raised for other languages?" }
+      ],
+      "fix": "Guidance (docs/guide.md).",
+      "firstFixed": "adate c944a32, 2a6bac4",
+      "fixedIn": "docs",
+      "quirks": []
+    },
+    {
+      "id": "LLM-022",
+      "title": "Health checks spend nothing",
+      "appliesWhen": "Health checks and settings 'test' buttons on paid endpoints.",
+      "symptom": "Each health check bills a completion.",
+      "detect": [
+        { "pattern": "IsAvailable|HealthCheck|TestAsync", "meaning": "Does it call a completion?" }
+      ],
+      "fix": "ILlmModelLister.ListModelsAsync is the health check.",
+      "firstFixed": "open in adnd",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": []
+    },
+    {
+      "id": "LLM-023",
+      "title": "Answer caches key on model and prompt version",
+      "appliesWhen": "Any cache of model answers.",
+      "symptom": "Old answers served after a model or prompt change.",
+      "detect": [
+        { "pattern": "CacheKey|cacheKey", "meaning": "Model and prompt version in the key?" }
+      ],
+      "fix": "Guidance (docs/guide.md).",
+      "firstFixed": "open in ANalyze",
+      "fixedIn": "docs",
+      "quirks": []
+    },
+    {
+      "id": "LLM-024",
+      "title": "Privacy",
+      "appliesWhen": "Logs and records of model calls.",
+      "symptom": "Prompts, images or keys in logs; raw provider bodies shown to users.",
+      "detect": [
+        { "pattern": "Log\\w*\\(.*([Pp]rompt|RequestBody|ResponseBody)", "meaning": "Prompt or body logged?" },
+        { "pattern": "ErrorPayload|errorBody", "meaning": "Raw provider body shown to a user?" }
+      ],
+      "fix": "Bodies reach the recorder only when opted in (D9); images are replaced by a marker; exception messages carry a capped provider message, never request content or keys.",
+      "firstFixed": "DebtBot, ahistory",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": []
+    },
+    {
+      "id": "LLM-025",
+      "title": "Errors are never swallowed",
+      "appliesWhen": "Every fallback path.",
+      "symptom": "A placeholder or empty result with no trace of why.",
+      "detect": [
+        { "pattern": "catch\\s*(\\(Exception[^)]*\\))?\\s*\\{\\s*(return|\\})", "meaning": "Swallowed exception?" }
+      ],
+      "fix": "Every call, failed or not, goes to the recorder with its error kind; fallbacks inside Allm add a Note.",
+      "firstFixed": "open in adate, adnd, ANalyze",
+      "fixedIn": "Allm 0.1.0",
+      "quirks": []
+    }
+  ]
+}

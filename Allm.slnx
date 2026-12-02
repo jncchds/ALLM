@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Allm.Core/Allm.Core.csproj" />
+    <Project Path="src/Allm.Testing/Allm.Testing.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Allm.Core.Tests/Allm.Core.Tests.csproj" />
+  </Folder>
+</Solution>

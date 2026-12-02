@@ -1,0 +1,19 @@
+<Project>
+  <!--
+    Every package version, pinned exactly. No floating versions: a restore today and a restore
+    in a year resolve the same graph. Change a version here and nowhere else.
+    Why each SDK is used, and where raw HTTP is used instead: docs/sdk-choices.md.
+  -->
+  <ItemGroup>
+    <PackageVersion Include="OpenAI" Version="2.15.0" />
+    <PackageVersion Include="OllamaSharp" Version="5.5.2" />
+    <PackageVersion Include="Google.GenAI" Version="2.2.0" />
+    <PackageVersion Include="Anthropic" Version="13.16.0" />
+    <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="10.11.0" />
+
+    <!-- Tests only -->
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageVersion Include="xunit.v3" Version="3.2.2" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+</Project>
