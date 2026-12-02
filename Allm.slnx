@@ -1,9 +1,11 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Allm.Core/Allm.Core.csproj" />
+    <Project Path="src/Allm.Http/Allm.Http.csproj" />
     <Project Path="src/Allm.Testing/Allm.Testing.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Allm.Core.Tests/Allm.Core.Tests.csproj" />
+    <Project Path="tests/Allm.Providers.Tests/Allm.Providers.Tests.csproj" />
   </Folder>
 </Solution>

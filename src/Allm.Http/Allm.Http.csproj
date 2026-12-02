@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <RootNamespace>Allm.Http</RootNamespace>
+    <Description>Allm HTTP layer: the call pipeline every provider runs through (timeouts with an idle timer for streams, retry with separate busy and rate-limit budgets, parameter fallback, quota gate, budget and recorder hooks), one pooled socket handler, and the raw-HTTP OpenAI-compatible provider for LM Studio, llama.cpp, vLLM, Ollama /v1, OpenRouter and Gemini's OpenAI layer.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Allm.Core\Allm.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Allm.Providers.Tests" />
+  </ItemGroup>
+</Project>

@@ -86,6 +86,15 @@ public sealed class FakeLlmServer : HttpMessageHandler
         return configure is null ? e : configure(e);
     }
 
+    /// <summary>The wire format a client of <paramref name="kind"/> speaks.</summary>
+    public static FakeDialect DialectFor(LlmProviderKind kind) => kind switch
+    {
+        LlmProviderKind.Ollama => FakeDialect.Ollama,
+        LlmProviderKind.Gemini => FakeDialect.Gemini,
+        LlmProviderKind.Anthropic => FakeDialect.Anthropic,
+        _ => FakeDialect.OpenAi,
+    };
+
     internal static string PathFor(LlmProviderKind kind) => kind switch
     {
         LlmProviderKind.Ollama => "/",

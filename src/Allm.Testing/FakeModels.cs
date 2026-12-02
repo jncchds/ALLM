@@ -183,7 +183,7 @@ public sealed record FakeRequest
         {
             var body = Body;
             var n = 0;
-            n += Count(body, "\"image_url\"");
+            n += Count(body, "\"type\":\"image_url\""); // the part's type, not its "image_url" member too
             n += Count(body, "\"inlineData\"") + Count(body, "\"inline_data\"");
             n += Count(body, "\"type\":\"image\"");
             if (Dialect == FakeDialect.Ollama && Json?["messages"] is JsonArray msgs)

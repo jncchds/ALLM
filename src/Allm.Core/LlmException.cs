@@ -94,6 +94,7 @@ public sealed class LlmException : Exception
     public bool IsTransient => Kind is LlmErrorKind.Busy or LlmErrorKind.RateLimited or LlmErrorKind.ServerError
         or LlmErrorKind.Timeout or LlmErrorKind.Unreachable;
 
-    internal static string Cap(string? s, int max) =>
+    /// <summary>Cuts <paramref name="s"/> to <paramref name="max"/> characters, adding an ellipsis.</summary>
+    public static string Cap(string? s, int max) =>
         s is null ? "" : s.Length <= max ? s : string.Concat(s.AsSpan(0, max), "…");
 }
