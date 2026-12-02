@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Allm.Core/Allm.Core.csproj" />
     <Project Path="src/Allm.Http/Allm.Http.csproj" />
+    <Project Path="src/Allm.Ollama/Allm.Ollama.csproj" />
     <Project Path="src/Allm.OpenAI/Allm.OpenAI.csproj" />
     <Project Path="src/Allm.Testing/Allm.Testing.csproj" />
   </Folder>

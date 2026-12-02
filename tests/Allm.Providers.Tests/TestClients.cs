@@ -22,6 +22,7 @@ internal static class TestClients
     {
         LlmProviderKind.OpenAiCompatible or LlmProviderKind.OpenRouter or LlmProviderKind.GeminiOpenAi => new OpenAiCompatibleProvider(e, handler),
         LlmProviderKind.OpenAi => new Allm.OpenAI.OpenAiProvider(e, handler),
+        LlmProviderKind.Ollama => new Allm.Ollama.OllamaProvider(e, handler),
         _ => throw new NotSupportedException(e.Kind.ToString()),
     };
 

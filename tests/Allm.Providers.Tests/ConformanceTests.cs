@@ -17,7 +17,7 @@ public class ConformanceTests
         if (await Conformance.CheckAsync(Quirks.Get(quirk), server, client, client, TestContext.Current.CancellationToken) is { } failure) Assert.Fail(failure);
     }
 
-    public static IEnumerable<object[]> Sdk => TestClients.Matrix([LlmProviderKind.OpenAi]);
+    public static IEnumerable<object[]> Sdk => TestClients.Matrix([LlmProviderKind.OpenAi, LlmProviderKind.Ollama]);
 
     [Theory]
     [MemberData(nameof(Sdk))]

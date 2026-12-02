@@ -305,10 +305,15 @@ public sealed class LlmClient : ILlmChatClient, ILlmEmbeddingClient, ILlmModelLi
     {
         if (e.Kind != LlmErrorKind.ParamRejected || e.RejectedParam is not { } p) return false;
         if (fallbacks >= _options.MaxParamFallbacks) return false;
-        if (!Without(ref req, p)) return false;
+        // A server that names its one format field ("format", "response_format") refuses both
+        // schema and JSON mode: drop structured output altogether and remember both.
+        var dropped = new List<LlmParam> { p };
+        if (p == LlmParam.JsonMode && req.Output.Kind == LlmOutputKind.JsonSchema) dropped.Insert(0, LlmParam.JsonSchema);
+        if (p == LlmParam.JsonSchema && req.Output.Kind == LlmOutputKind.JsonObject) dropped[0] = LlmParam.JsonMode;
+        if (!Without(ref req, dropped[^1])) return false;
         fallbacks++;
-        _options.ParamMemory.Remember(Endpoint, model, p);
-        notes.Add($"{p} dropped: refused by the server ({e.ProviderMessage})");
+        foreach (var d in dropped) _options.ParamMemory.Remember(Endpoint, model, d);
+        notes.Add($"{string.Join(" and ", dropped)} dropped: refused by the server ({e.ProviderMessage})");
         return true;
     }
 

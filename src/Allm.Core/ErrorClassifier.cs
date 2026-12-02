@@ -159,7 +159,7 @@ public static partial class ErrorClassifier
     [
         (new Regex(@"reasoning|thinking|\bthink\b|thinkingconfig|thinking_budget|thinkingbudget|\beffort\b", RegexOptions.Compiled), LlmParam.ReasoningEffort),
         (new Regex(@"json_schema|jsonschema|responsejsonschema|response_schema|responseschema|\bschema\b", RegexOptions.Compiled), LlmParam.JsonSchema),
-        (new Regex(@"response_format|json_object|responsemimetype|json mode", RegexOptions.Compiled), LlmParam.JsonMode),
+        (new Regex(@"response_format|json_object|responsemimetype|json mode|\bformat\b", RegexOptions.Compiled), LlmParam.JsonMode),
         (new Regex(@"temperature", RegexOptions.Compiled), LlmParam.Temperature),
         (new Regex(@"top_p|topp|\btop-p\b", RegexOptions.Compiled), LlmParam.TopP),
         (new Regex(@"frequency_penalty|frequencypenalty", RegexOptions.Compiled), LlmParam.FrequencyPenalty),

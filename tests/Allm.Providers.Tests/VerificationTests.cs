@@ -18,7 +18,7 @@ public class VerificationTests
     /// <summary>
     /// §5.1: does <c>HttpClient.Timeout</c> bound reading a body requested with
     /// <c>ResponseHeadersRead</c>? Measured answer: no. Headers arrive at once, then a body that
-    /// takes ~1 s is read to the end under a 300 ms Timeout. So a total timeout set on HttpClient
+    /// takes ~3 s is read to the end under a 1 s Timeout. So a total timeout set on HttpClient
     /// neither cuts long streams (good) nor catches a stalled one (bad): Allm uses its own idle timer.
     /// </summary>
     [Fact]
@@ -26,9 +26,11 @@ public class VerificationTests
     {
         using var server = new FakeLlmServer();
         server.StartListener();
-        server.Enqueue(new FakeReply { Text = new string('a', 40), ChunkSize = 4, ChunkDelay = TimeSpan.FromMilliseconds(100) });
+        // ~3 s of body under a 1 s Timeout. The margin leaves the header phase (which Timeout does
+        // bound) room under a loaded parallel test run.
+        server.Enqueue(new FakeReply { Text = new string('a', 120), ChunkSize = 4, ChunkDelay = TimeSpan.FromMilliseconds(100) });
         var e = server.Endpoint(LlmProviderKind.OpenAiCompatible);
-        using var http = new HttpClient(new SocketsHttpHandler()) { Timeout = TimeSpan.FromMilliseconds(300) };
+        using var http = new HttpClient(new SocketsHttpHandler()) { Timeout = TimeSpan.FromSeconds(1) };
         using var req = new HttpRequestMessage(HttpMethod.Post, new Uri(e.BaseUrl!, "chat/completions"))
         {
             Content = new StringContent("{\"model\":\"m\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"q\"}]}", System.Text.Encoding.UTF8, "application/json"),
@@ -38,7 +40,7 @@ public class VerificationTests
         await using var body = await resp.Content.ReadAsStreamAsync(Ct);
         using var reader = new StreamReader(body);
         var all = await reader.ReadToEndAsync(Ct);
-        Assert.True(sw.Elapsed > TimeSpan.FromMilliseconds(600), $"body took {sw.Elapsed.TotalMilliseconds} ms");
+        Assert.True(sw.Elapsed > TimeSpan.FromSeconds(2), $"body took {sw.Elapsed.TotalMilliseconds} ms");
         Assert.Contains("[DONE]", all, StringComparison.Ordinal);
     }
 

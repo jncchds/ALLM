@@ -103,7 +103,9 @@ public sealed class OpenAiProvider : ILlmProvider
                     if (!string.IsNullOrEmpty(m.Text) || m.Images is not { Count: > 0 }) parts.Add(ChatMessageContentPart.CreateTextPart(m.Text ?? ""));
                     foreach (var img in m.Images ?? [])
                     {
-                        ChatImageDetailLevel? detail = img.Detail is { } d ? new ChatImageDetailLevel(d) : null;
+                        // Not "? new(d) : null": the null would go through the SDK's implicit string conversion and throw.
+                        ChatImageDetailLevel? detail = default;
+                        if (img.Detail is { } d) detail = new ChatImageDetailLevel(d);
                         parts.Add(img.Url is { } u
                             ? ChatMessageContentPart.CreateImagePart(u, detail)
                             : ChatMessageContentPart.CreateImagePart(BinaryData.FromBytes(img.Data), img.MediaType ?? ImageMediaType.Detect(img.Data.Span), detail));

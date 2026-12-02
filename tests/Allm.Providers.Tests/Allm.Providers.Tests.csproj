@@ -11,6 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Allm.Http\Allm.Http.csproj" />
     <ProjectReference Include="..\..\src\Allm.OpenAI\Allm.OpenAI.csproj" />
+    <ProjectReference Include="..\..\src\Allm.Ollama\Allm.Ollama.csproj" />
     <ProjectReference Include="..\..\src\Allm.Testing\Allm.Testing.csproj" />
   </ItemGroup>
 </Project>

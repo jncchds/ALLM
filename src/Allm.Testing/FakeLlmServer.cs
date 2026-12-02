@@ -304,6 +304,14 @@ internal sealed class ProducerStream : Stream
     public override long Length => throw new NotSupportedException();
     public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
     public override void Flush() { }
+
+    /// <summary>Like a socket: disposing the body ends a pending read (with an IOException).</summary>
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _channel.Writer.TryComplete(new ObjectDisposedException(nameof(ProducerStream)));
+        base.Dispose(disposing);
+    }
+
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
     public override void SetLength(long value) => throw new NotSupportedException();
     public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();

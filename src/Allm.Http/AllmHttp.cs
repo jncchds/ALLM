@@ -49,16 +49,33 @@ public sealed class ErrorCaptureHandler(string provider) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        // Some SDKs (OllamaSharp's streaming path) do not hand the caller's token to SendAsync or
+        // to body reads. The provider sets CallToken around each SDK call; it is honoured here.
+        var ambient = CallToken.Current;
+        using var linked = ambient.CanBeCanceled && ambient != cancellationToken
+            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, ambient)
+            : null;
+        var ct = linked?.Token ?? cancellationToken;
         HttpResponseMessage response;
         try
         {
-            response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            response = await base.SendAsync(request, ct).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is HttpRequestException or IOException && !cancellationToken.IsCancellationRequested)
+        catch (Exception e) when (e is HttpRequestException or IOException && !ct.IsCancellationRequested)
         {
             throw ErrorClassifier.FromTransport(e, provider);
         }
-        if (response.IsSuccessStatusCode) return response;
+        if (response.IsSuccessStatusCode)
+        {
+            // A cancelled call (user stop or Allm's idle timer) must not wait on a stalled body
+            // that the SDK reads without a token: disposing the response ends any pending read.
+            // LlmClient disposes its per-attempt token source after each call, which removes these.
+            if (cancellationToken.CanBeCanceled)
+                cancellationToken.UnsafeRegister(static r => ((HttpResponseMessage)r!).Dispose(), response);
+            if (ambient.CanBeCanceled && ambient != cancellationToken)
+                ambient.UnsafeRegister(static r => ((HttpResponseMessage)r!).Dispose(), response);
+            return response;
+        }
         string body;
         try
         {
@@ -82,6 +99,30 @@ public sealed class ErrorCaptureHandler(string provider) : DelegatingHandler
     {
         // The inner handler is shared; never dispose it. DelegatingHandler.Dispose would, and
         // HttpMessageHandler.Dispose(bool) holds nothing else, so base is deliberately not called.
+    }
+}
+
+/// <summary>
+/// The cancellation token of the provider call in progress, flowing with the async context, for
+/// SDKs that drop the token on the way to HttpClient. <see cref="ErrorCaptureHandler"/> honours it.
+/// </summary>
+public static class CallToken
+{
+    private static readonly AsyncLocal<CancellationToken> Value = new();
+
+    public static CancellationToken Current => Value.Value;
+
+    /// <summary>Sets the token until the returned scope is disposed.</summary>
+    public static Scope Use(CancellationToken token)
+    {
+        var previous = Value.Value;
+        Value.Value = token;
+        return new Scope(previous);
+    }
+
+    public readonly struct Scope(CancellationToken previous) : IDisposable
+    {
+        public void Dispose() => Value.Value = previous;
     }
 }
 
