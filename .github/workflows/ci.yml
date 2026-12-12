@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - run: dotnet build Allm.slnx -c Release
+      - run: dotnet test Allm.slnx -c Release --no-build
+      - run: dotnet pack Allm.slnx -c Release --no-build -o dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: allm-packages-${{ github.sha }}
+          path: dist/*.nupkg
+          if-no-files-found: error

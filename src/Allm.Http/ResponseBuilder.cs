@@ -27,6 +27,7 @@ public sealed class ResponseBuilder(LlmRequest request)
     {
         public string? Id;
         public string? Name;
+        public string? Signature;
         public readonly StringBuilder Args = new();
     }
 
@@ -54,11 +55,12 @@ public sealed class ResponseBuilder(LlmRequest request)
     public void AddReasoningBlock(LlmReasoningBlock block) => _blocks.Add(block);
 
     /// <summary>Adds (part of) a tool call. Parts with the same index are joined (streamed arguments).</summary>
-    public void AddToolCall(int index, string? id, string? name, string? argumentsDelta)
+    public void AddToolCall(int index, string? id, string? name, string? argumentsDelta, string? signature = null)
     {
         if (!_calls.TryGetValue(index, out var c)) _calls[index] = c = new ToolCallParts();
         if (!string.IsNullOrEmpty(id)) c.Id = id;
         if (!string.IsNullOrEmpty(name)) c.Name = name;
+        if (!string.IsNullOrEmpty(signature)) c.Signature = signature;
         if (argumentsDelta is not null) c.Args.Append(argumentsDelta);
     }
 
@@ -82,7 +84,7 @@ public sealed class ResponseBuilder(LlmRequest request)
                 Notes.Add("a tool call without a name was dropped");
                 continue;
             }
-            calls.Add(new LlmToolCall { Id = c.Id ?? $"call_{i}", Name = c.Name, ArgumentsJson = c.Args.Length == 0 ? "{}" : c.Args.ToString() });
+            calls.Add(new LlmToolCall { Id = c.Id ?? $"call_{i}", Name = c.Name, ArgumentsJson = c.Args.Length == 0 ? "{}" : c.Args.ToString(), Signature = c.Signature });
         }
 
         if (request.Tools is { Count: > 0 } tools)

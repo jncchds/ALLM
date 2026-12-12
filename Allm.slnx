@@ -1,11 +1,15 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Allm.Anthropic/Allm.Anthropic.csproj" />
     <Project Path="src/Allm.Core/Allm.Core.csproj" />
+    <Project Path="src/Allm.Extensions.AI/Allm.Extensions.AI.csproj" />
+    <Project Path="src/Allm.Gemini/Allm.Gemini.csproj" />
     <Project Path="src/Allm.Http/Allm.Http.csproj" />
     <Project Path="src/Allm.Images/Allm.Images.csproj" />
     <Project Path="src/Allm.Ollama/Allm.Ollama.csproj" />
     <Project Path="src/Allm.OpenAI/Allm.OpenAI.csproj" />
     <Project Path="src/Allm.Testing/Allm.Testing.csproj" />
+    <Project Path="src/Allm/Allm.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Allm.Core.Tests/Allm.Core.Tests.csproj" />

@@ -17,7 +17,9 @@ public class ConformanceTests
         if (await Conformance.CheckAsync(Quirks.Get(quirk), server, client, client, TestContext.Current.CancellationToken) is { } failure) Assert.Fail(failure);
     }
 
-    public static IEnumerable<object[]> Sdk => TestClients.Matrix([LlmProviderKind.OpenAi, LlmProviderKind.Ollama]);
+    /// <summary>Embedding cases are left out for Anthropic, which has no embeddings.</summary>
+    public static IEnumerable<object[]> Sdk => TestClients.Matrix([LlmProviderKind.OpenAi, LlmProviderKind.Ollama, LlmProviderKind.Gemini, LlmProviderKind.Anthropic])
+        .Where(c => (LlmProviderKind)c[0] != LlmProviderKind.Anthropic || Quirks.Get((string)c[1]).Operation != QuirkOperation.Embed);
 
     [Theory]
     [MemberData(nameof(Sdk))]

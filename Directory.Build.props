@@ -12,12 +12,11 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
 
     <!--
-      The one version of every Allm package. All packages are released together with the same
-      version, so a project pins one number. The publish workflow reads the version from the git
-      tag (v1.2.3 -> 1.2.3) and refuses a tag that differs from this value, so this line is the
-      single source of truth. Bump it in the same commit as the CHANGELOG entry.
+      The one version of every Allm package, read from the VERSION file (the single source of
+      truth). All packages are released together, so a project pins one number. The release
+      workflow publishes when release/X.Y.Z is pushed and refuses a branch that differs.
     -->
-    <AllmVersion>0.1.0</AllmVersion>
+    <AllmVersion>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)VERSION').Trim())</AllmVersion>
     <Version>$(AllmVersion)</Version>
 
     <!-- Package metadata, shared by every packable project. -->
@@ -30,8 +29,8 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>llm;openai;ollama;gemini;anthropic;openrouter;ai</PackageTags>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
-    <IncludeSymbols>true</IncludeSymbols>
-    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <!-- Symbols inside the DLLs: GitHub Packages takes no symbol packages. -->
+    <DebugType>embedded</DebugType>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- Public members without an XML comment are allowed; the main types carry one. -->
     <NoWarn>$(NoWarn);CS1591</NoWarn>

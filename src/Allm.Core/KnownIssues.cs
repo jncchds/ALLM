@@ -1,11 +1,11 @@
 namespace Allm;
 
-/// <summary>One entry of the known-issue catalogue (<c>known-issues/catalogue.json</c>, explained in <c>docs/known-issues.md</c>).</summary>
+/// <summary>One entry of the known-issue catalogue (<c>known-issues/catalogue.json</c>, explained in <c>docs/guide.md</c>).</summary>
 public sealed record KnownIssue(string Id, string Title, string Rule);
 
 /// <summary>
 /// The known-issue catalogue: every LLM bug our projects hit, as a rule. Allm fixes each one in
-/// code; the ids appear in the CHANGELOG ("fixes LLM-007") and in the names of the conformance
+/// code; the ids appear in RELEASE_NOTES.md ("fixes LLM-007") and in the names of the conformance
 /// quirks in Allm.Testing. A test keeps this list and the JSON catalogue in step.
 /// </summary>
 public static class KnownIssues

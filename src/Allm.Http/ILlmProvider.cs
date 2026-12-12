@@ -77,8 +77,8 @@ public static class ProviderSupport
 
     public static LlmFinishReason MapOpenAiFinish(string? f) => f switch
     {
-        "stop" or "end_turn" or "eos" => LlmFinishReason.Stop,
-        "length" or "max_tokens" => LlmFinishReason.Length,
+        "stop" or "end_turn" or "stop_sequence" or "eos" => LlmFinishReason.Stop,
+        "length" or "max_tokens" or "model_context_window_exceeded" => LlmFinishReason.Length,
         "tool_calls" or "function_call" or "tool_use" => LlmFinishReason.ToolCalls,
         "content_filter" => LlmFinishReason.ContentFilter,
         "refusal" => LlmFinishReason.Refusal,

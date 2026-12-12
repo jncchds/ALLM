@@ -160,11 +160,16 @@ public sealed class OpenAiCompatibleProvider : ILlmProvider
             }
 
             if (m.ToolCalls is { Count: > 0 } calls)
-                o["tool_calls"] = new JsonArray(calls.Select(c => (JsonNode)new JsonObject
+                o["tool_calls"] = new JsonArray(calls.Select(c =>
                 {
-                    ["id"] = c.Id,
-                    ["type"] = "function",
-                    ["function"] = new JsonObject { ["name"] = c.Name, ["arguments"] = c.ArgumentsJson },
+                    var call = new JsonObject
+                    {
+                        ["id"] = c.Id,
+                        ["type"] = "function",
+                        ["function"] = new JsonObject { ["name"] = c.Name, ["arguments"] = c.ArgumentsJson },
+                    };
+                    if (c.Signature is { } sig) call["extra_content"] = new JsonObject { ["google"] = new JsonObject { ["thought_signature"] = sig } };
+                    return (JsonNode)call;
                 }).ToArray());
             if (m.Role == LlmRole.Tool)
             {
@@ -223,7 +228,7 @@ public sealed class OpenAiCompatibleProvider : ILlmProvider
                 foreach (var c in calls.EnumerateArray())
                 {
                     c.TryGetProperty("function", out var f);
-                    b.AddToolCall(i++, Str(c, "id"), Str(f, "name"), ArgumentsOf(f));
+                    b.AddToolCall(i++, Str(c, "id"), Str(f, "name"), ArgumentsOf(f), SignatureOf(c));
                 }
             }
         }
@@ -262,7 +267,7 @@ public sealed class OpenAiCompatibleProvider : ILlmProvider
                     {
                         c.TryGetProperty("function", out var fn);
                         var index = c.TryGetProperty("index", out var idx) && idx.ValueKind == JsonValueKind.Number ? idx.GetInt32() : b.NextToolIndex;
-                        b.AddToolCall(index, Str(c, "id"), Str(fn, "name"), ArgumentsOf(fn));
+                        b.AddToolCall(index, Str(c, "id"), Str(fn, "name"), ArgumentsOf(fn), SignatureOf(c));
                     }
                 var r = (reasoning ?? "") + inlineReasoning;
                 if (text.Length > 0 || r.Length > 0)
@@ -379,6 +384,11 @@ public sealed class OpenAiCompatibleProvider : ILlmProvider
             _ => null,
         };
     }
+
+    /// <summary>Gemini's OpenAI layer puts the thought signature of a call in <c>extra_content.google</c>.</summary>
+    private static string? SignatureOf(JsonElement call) =>
+        call.ValueKind == JsonValueKind.Object && call.TryGetProperty("extra_content", out var x) && x.ValueKind == JsonValueKind.Object
+        && x.TryGetProperty("google", out var g) ? Str(g, "thought_signature") : null;
 
     private static string? ReasoningOf(JsonElement e) => Str(e, "reasoning_content") ?? Str(e, "reasoning");
 

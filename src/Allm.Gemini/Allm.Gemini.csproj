@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <RootNamespace>Allm.Gemini</RootNamespace>
+    <Description>Allm provider for Google Gemini's native generateContent API, built on Google.GenAI (chat, streaming, thinking, tools, images, JSON schema, embeddings, model listing), sharing Allm's socket pool, error classification and call pipeline.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Google.GenAI" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Allm.Http\Allm.Http.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Allm.Providers.Tests" />
+  </ItemGroup>
+</Project>

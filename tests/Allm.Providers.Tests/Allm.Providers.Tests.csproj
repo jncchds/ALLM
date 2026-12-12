@@ -9,6 +9,8 @@
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Allm\Allm.csproj" />
+    <ProjectReference Include="..\..\src\Allm.Extensions.AI\Allm.Extensions.AI.csproj" />
     <ProjectReference Include="..\..\src\Allm.Http\Allm.Http.csproj" />
     <ProjectReference Include="..\..\src\Allm.OpenAI\Allm.OpenAI.csproj" />
     <ProjectReference Include="..\..\src\Allm.Ollama\Allm.Ollama.csproj" />

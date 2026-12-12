@@ -18,14 +18,6 @@ internal static class TestClients
         QuotaGate = new QuotaGate(),
     };
 
-    public static ILlmProvider Provider(LlmEndpoint e, HttpMessageHandler handler) => e.Kind switch
-    {
-        LlmProviderKind.OpenAiCompatible or LlmProviderKind.OpenRouter or LlmProviderKind.GeminiOpenAi => new OpenAiCompatibleProvider(e, handler),
-        LlmProviderKind.OpenAi => new Allm.OpenAI.OpenAiProvider(e, handler),
-        LlmProviderKind.Ollama => new Allm.Ollama.OllamaProvider(e, handler),
-        _ => throw new NotSupportedException(e.Kind.ToString()),
-    };
-
     public static LlmClient Create(FakeLlmServer server, LlmProviderKind kind, Func<LlmEndpoint, LlmEndpoint>? configure = null, AllmClientOptions? options = null)
     {
         var e = server.Endpoint(kind, configure: e0 =>
@@ -34,7 +26,7 @@ internal static class TestClients
             return configure is null ? e1 : configure(e1);
         });
         options ??= Options(server);
-        return new LlmClient(Provider(e, options.Handler!), options);
+        return AllmFactory.Create(e, options);
     }
 
     public static IEnumerable<object[]> Matrix(IEnumerable<LlmProviderKind> kinds) =>

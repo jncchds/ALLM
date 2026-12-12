@@ -152,6 +152,12 @@ public sealed record LlmToolCall
 
     /// <summary>True when the call was recovered from text content rather than the provider's tool-call field (LLM-009).</summary>
     public bool Salvaged { get; init; }
+
+    /// <summary>
+    /// Gemini's <c>thoughtSignature</c> (base64). Gemini 3 refuses a tool result when the call it
+    /// answers comes back without it, so echo the call unchanged.
+    /// </summary>
+    public string? Signature { get; init; }
 }
 
 /// <summary>A reasoning block that must go back to the provider unchanged in a tool loop (Anthropic thinking signatures).</summary>
