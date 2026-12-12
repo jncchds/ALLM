@@ -1,0 +1,59 @@
+# Guide
+
+## Configuration
+
+- Keep one `LlmEndpoint` per role: generation, utility, embedding, vision, transcription. Let an empty utility endpoint fall back to generation.
+- Clients are cheap to make; connections are pooled for the whole process. Share one `AllmClientOptions`.
+- Set `ReasoningEffort` explicitly on JSON tasks, usually `None`: a thinking model can spend a tight `MaxTokens` before it writes anything (LLM-002).
+
+## Keys
+
+Allm only sends the key it is given. In your project: encrypt it at rest, never return it to the browser (show a masked tail), and require HTTPS for hosts that aren't local.
+
+## Errors
+
+| `LlmException.Kind` | What to do |
+|---|---|
+| `Busy`, `RateLimited`, `ServerError`, `Timeout`, `Unreachable` | Already retried. Offer "try again" |
+| `QuotaExhausted` | Not retried. Further calls fail at once until the quota resets; say so |
+| `ContextTooLong` | Shorten the history and call again |
+| `Auth` | The provider refused the key. Don't pass a 401 on to your own web client, which would sign the user out; return 502 with a reason (LLM-019) |
+| `Filtered` | The provider blocked the prompt |
+| `BadResponse` | The answer was unusable: an error in a 200, no choices, broken stream |
+
+Show users your own text. `ProviderMessage` is capped and fit for logs; `ErrorBody` may echo the prompt.
+
+## Tools
+
+- Offer tools only to calls that need them. Some local models answer nothing at all when offered a list they have no use for (LLM-011).
+- Keep schemas flat for local servers; nested ones have crashed LM Studio (LLM-012).
+- Send the assistant message back with `response.ToAssistantMessage()`. It carries the Gemini and Anthropic signatures those APIs check.
+- `ToolLoop` does this for you, answers malformed calls as refused, and falls back to tools described in the prompt when a provider has none.
+
+## JSON answers
+
+Check `IsTruncated` first (LLM-006). Then `JsonExtract.Find`, `LenientJson` for parsing, and your own validation: a schema is a request, not a promise (LLM-013). `ValidateAndRetry` sends the reason for a rejection back to the model. Count answers you couldn't parse; never treat them as "nothing found" (LLM-014).
+
+## Recording and privacy
+
+Implement `ILlmCallRecorder` and write to your own table. Records hold the model, duration, status, tokens and notes. Prompts and answers are in them only with `RecordBodies = true`, and images and keys never are. If you store bodies, delete them after a while (LLM-024).
+
+## Caching answers
+
+Include the model, the prompt version and all inputs in the cache key (LLM-023).
+
+## Language
+
+Text in languages other than English takes more tokens; raise caps for it. Keep ids and enum values out of "answer in language X" instructions (LLM-021).
+
+## Known issues
+
+`known-issues/catalogue.json` lists every provider bug the projects hit: when it applies, the symptom, the fix, and patterns to find it. To check a project that doesn't use Allm yet:
+
+`node tools/allm-check.mjs <project folder>`
+
+A hit means "look here", not "this is a bug".
+
+## Testing your own client
+
+`FakeLlmServer` is an `HttpMessageHandler` (or a local listener) that speaks all four wire formats. Pass it as `AllmClientOptions.Handler`. `Quirks.All` with `Conformance.CheckAsync` runs every catalogued quirk against your client.

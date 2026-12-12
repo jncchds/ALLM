@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Allm\Allm.csproj" />
+    <ProjectReference Include="..\..\src\Allm.Extensions.AI\Allm.Extensions.AI.csproj" />
+    <ProjectReference Include="..\..\src\Allm.Http\Allm.Http.csproj" />
+    <ProjectReference Include="..\..\src\Allm.OpenAI\Allm.OpenAI.csproj" />
+    <ProjectReference Include="..\..\src\Allm.Ollama\Allm.Ollama.csproj" />
+    <ProjectReference Include="..\..\src\Allm.Images\Allm.Images.csproj" />
+    <ProjectReference Include="..\..\src\Allm.Testing\Allm.Testing.csproj" />
+  </ItemGroup>
+</Project>

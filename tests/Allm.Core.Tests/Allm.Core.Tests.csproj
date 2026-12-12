@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Allm.Core\Allm.Core.csproj" />
+    <ProjectReference Include="..\..\src\Allm.Testing\Allm.Testing.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\..\known-issues\catalogue.json" Link="catalogue.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

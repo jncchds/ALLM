@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <RootNamespace>Allm.OpenAI</RootNamespace>
+    <Description>Allm provider for the OpenAI API, built on the official OpenAI .NET SDK (chat, streaming, tools, vision, structured output, embeddings, transcription, model listing), with SDK retries and timeouts handed to the Allm pipeline.</Description>
+    <!-- OPENAI001: Seed and ReasoningEffortLevel are marked experimental in the SDK; we use them deliberately. -->
+    <NoWarn>$(NoWarn);OPENAI001</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="OpenAI" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Allm.Http\Allm.Http.csproj" />
+  </ItemGroup>
+</Project>

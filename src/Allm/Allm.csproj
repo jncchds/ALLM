@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <RootNamespace>Allm</RootNamespace>
+    <Description>Allm: one chat, embedding and transcription client for OpenAI-compatible servers (LM Studio, llama.cpp, vLLM), OpenAI, OpenRouter, Ollama, Google Gemini and Anthropic, with timeouts, retries, quota handling, parameter fallback and recording in one place. This package holds the factory and brings in every provider.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Allm.Http\Allm.Http.csproj" />
+    <ProjectReference Include="..\Allm.OpenAI\Allm.OpenAI.csproj" />
+    <ProjectReference Include="..\Allm.Ollama\Allm.Ollama.csproj" />
+    <ProjectReference Include="..\Allm.Gemini\Allm.Gemini.csproj" />
+    <ProjectReference Include="..\Allm.Anthropic\Allm.Anthropic.csproj" />
+  </ItemGroup>
+</Project>

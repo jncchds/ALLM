@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <RootNamespace>Allm</RootNamespace>
+    <Description>Allm core: provider-neutral contracts for chat, streaming, tools, vision, embeddings and transcription; the error model; output helpers (think stripping, JSON extraction and salvage, tool-call salvage); and the tool loop. No dependencies beyond the BCL.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Allm.Core.Tests" />
+  </ItemGroup>
+</Project>

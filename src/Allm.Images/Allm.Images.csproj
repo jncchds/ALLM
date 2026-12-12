@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <RootNamespace>Allm.Images</RootNamespace>
+    <Description>Allm image generation: one ILlmImageGenerator over the self-hosted Z-Image API, Unsloth Studio's native image API (seed, steps, guidance, negative prompt, model loading) and the OpenAI-shaped /v1/images/generations, with Allm's timeouts, retries, error classification and recorder.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Allm.Http\Allm.Http.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Allm.Providers.Tests" />
+  </ItemGroup>
+</Project>

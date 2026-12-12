@@ -1,0 +1,85 @@
+# Publishes the NuGet packages to GitHub Packages, and a GitHub release that carries them, on pushes
+# to release/X.Y.Z branches. The branch name must match the VERSION file, and RELEASE_NOTES.md must
+# have a section for that version: it becomes the release's notes.
+#
+# A published NuGet version can never be replaced, so unlike an app release the tag does not move:
+# pushing a different commit to a released branch fails. Bump VERSION instead. Re-running a failed
+# run on the same commit is safe and finishes what is missing.
+name: Release
+
+on:
+  push:
+    branches: ['release/*']
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: v
+        name: Check the version and its release notes
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#release/}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Branch must be named release/X.Y.Z (got '$GITHUB_REF_NAME')"
+            exit 1
+          fi
+          file="$(tr -d '[:space:]' < VERSION)"
+          if [ "$file" != "$version" ]; then
+            echo "::error::Branch $GITHUB_REF_NAME does not match VERSION ($file)"
+            exit 1
+          fi
+          # The "## v<version> — date" section, without its heading.
+          awk -v h="## v$version " 'index($0, h) == 1 { on = 1; next } on && /^## / { exit } on' RELEASE_NOTES.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '^- ' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::RELEASE_NOTES.md has no notes under '## v$version — YYYY-MM-DD'"
+            exit 1
+          fi
+          tagged="$(git ls-remote origin "refs/tags/v$version" | cut -f1)"
+          if [ -n "$tagged" ] && [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::v$version is already released from ${tagged::7} and NuGet versions can't be replaced. Bump VERSION."
+            exit 1
+          fi
+          echo "name=$version" >> "$GITHUB_OUTPUT"
+          echo "tagged=$tagged" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - run: dotnet build Allm.slnx -c Release
+      - run: dotnet test Allm.slnx -c Release --no-build
+      - run: dotnet pack Allm.slnx -c Release --no-build -o dist
+      # The tag goes first: it claims the version for this commit before anything is published.
+      - name: Tag
+        if: steps.v.outputs.tagged == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.v.outputs.name }}
+        run: gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
+      - name: Publish to GitHub Packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          dotnet nuget push "dist/*.nupkg" --skip-duplicate --api-key "$GH_TOKEN"
+          --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json"
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.name }}
+        run: |
+          printf '\nInstall: add the `Allm` package at version `%s`, see [the README](https://github.com/%s#install).\n' "$VERSION" "$GH_REPO" >> "$RUNNER_TEMP/notes.md"
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            gh release upload "v$VERSION" dist/*.nupkg --clobber
+          else
+            gh release create "v$VERSION" dist/*.nupkg --verify-tag --title "Allm $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          fi

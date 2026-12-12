@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <RootNamespace>Allm.Anthropic</RootNamespace>
+    <Description>Allm provider for the Anthropic Messages API, built on the official Anthropic SDK (chat, streaming, adaptive thinking and effort, tools, images, JSON schema, model listing), sharing Allm's socket pool, error classification and call pipeline.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Anthropic" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Allm.Http\Allm.Http.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Allm.Providers.Tests" />
+  </ItemGroup>
+</Project>
