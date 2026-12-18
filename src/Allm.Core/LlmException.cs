@@ -54,6 +54,8 @@ public enum LlmParam
     MaxTokens,
     ToolChoice,
     Tools,
+    /// <summary>Asking for the reasoning text when no effort is set (<see cref="LlmRequest.IncludeReasoning"/>).</summary>
+    IncludeReasoning,
 }
 
 /// <summary>

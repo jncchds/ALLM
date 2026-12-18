@@ -90,6 +90,25 @@ public class ImageTests
         Assert.Equal(LlmErrorKind.Timeout, e.Kind);
     }
 
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 1)]
+    public async Task RetryTimeouts_decides_whether_a_slow_render_is_tried_again(bool retry, int calls)
+    {
+        var server = new FakeImageServer { GenerateDelay = TimeSpan.FromSeconds(30) };
+        var e = await Assert.ThrowsAsync<LlmException>(() => Client(server, ImageProviderKind.ZImage, x => x with { Timeout = TimeSpan.FromMilliseconds(100), RetryTimeouts = retry }).GenerateAsync(Portrait, Ct));
+        Assert.Equal(LlmErrorKind.Timeout, e.Kind);
+        Assert.Equal(calls, server.CallCount);
+    }
+
+    [Fact]
+    public async Task A_busy_image_server_is_retried_without_RetryTimeouts()
+    {
+        var server = new FakeImageServer().FailNext(HttpStatusCode.ServiceUnavailable, "{\"detail\":\"pipeline busy\"}");
+        Assert.NotNull(await Client(server, ImageProviderKind.ZImage, x => x with { RetryTimeouts = false }).GenerateAsync(Portrait, Ct));
+        Assert.Equal(3, server.CallCount); // failed generate, generate, fetch
+    }
+
     [Fact]
     public async Task Studio_native_body_leaves_unset_steps_out_and_caps_the_seed()
     {

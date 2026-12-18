@@ -211,6 +211,7 @@ public sealed class OllamaProvider : ILlmProvider, IModelUnloadingProvider
         }
         if (!any) throw new LlmException(LlmErrorKind.BadResponse, $"{Endpoint}: the answer was empty.");
         if (!finished) throw new LlmException(LlmErrorKind.BadResponse, $"{Endpoint}: the stream ended before done.");
+        if (stream && b.FlushTail() is { } tail) yield return tail;
         yield return new LlmStreamChunk { Completed = b.Build() };
     }
 
@@ -240,7 +241,7 @@ public sealed class OllamaProvider : ILlmProvider, IModelUnloadingProvider
         try
         {
             var models = await _client.ListLocalModelsAsync(cancellationToken).ConfigureAwait(false);
-            return models.Select(m => new LlmModelInfo(m.Name)).ToList();
+            return models.Select(m => new LlmModelInfo(m.Name) { SizeBytes = m.Size > 0 ? m.Size : null }).ToList();
         }
         catch (Exception ex) when (Map(ex) is { } le)
         {

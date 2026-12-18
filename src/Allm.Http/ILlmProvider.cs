@@ -21,7 +21,7 @@ public interface ILlmProvider
 
     Task<LlmResponse> CompleteAsync(LlmRequest request, string model, CancellationToken cancellationToken);
 
-    /// <summary>Streams; the last chunk must carry <see cref="LlmStreamChunk.Completed"/>.</summary>
+    /// <summary>Streams; the last chunk must carry <see cref="LlmStreamChunk.Completed"/>. Yield <see cref="ResponseBuilder.FlushTail"/> before it.</summary>
     IAsyncEnumerable<LlmStreamChunk> StreamAsync(LlmRequest request, string model, CancellationToken cancellationToken);
 
     /// <summary>One batch, already prefixed. Must return one vector per input, in input order.</summary>

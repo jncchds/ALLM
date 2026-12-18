@@ -61,7 +61,7 @@ public sealed class ImageClient : ILlmImageGenerator
                     var le = cts.IsCancellationRequested
                         ? new LlmException(LlmErrorKind.Timeout, $"{Endpoint}: no image within {Endpoint.EffectiveTimeout.TotalSeconds:0} s.", e)
                         : e as LlmException ?? ErrorClassifier.FromTransport(e, Endpoint.Kind.ToString());
-                    if (busy >= Endpoint.MaxRetries || le.Kind is not (LlmErrorKind.Busy or LlmErrorKind.ServerError or LlmErrorKind.Timeout or LlmErrorKind.Unreachable or LlmErrorKind.RateLimited))
+                    if (busy >= Endpoint.MaxRetries || (le.Kind == LlmErrorKind.Timeout && !Endpoint.RetryTimeouts) || le.Kind is not (LlmErrorKind.Busy or LlmErrorKind.ServerError or LlmErrorKind.Timeout or LlmErrorKind.Unreachable or LlmErrorKind.RateLimited))
                         throw le;
                     var delay = le.RetryAfter is { } ra && ra < TimeSpan.FromMinutes(1) ? ra : Endpoint.RetryBaseDelay * Math.Pow(2, busy);
                     busy++;

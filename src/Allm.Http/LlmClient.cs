@@ -345,7 +345,10 @@ public sealed class LlmClient : ILlmChatClient, ILlmEmbeddingClient, ILlmModelLi
         var before = r;
         r = p switch
         {
-            LlmParam.ReasoningEffort when r.ReasoningEffort is not null => r with { ReasoningEffort = null },
+            // Without the effort the model may still think; a server that refused one thinking setting is not offered another.
+            LlmParam.ReasoningEffort when r.ReasoningEffort is not null => r with { ReasoningEffort = null, IncludeReasoning = false },
+            // Refused only where no effort was set: a set effort brings its own thinking settings.
+            LlmParam.IncludeReasoning when r.IncludeReasoning && r.ReasoningEffort is null => r with { IncludeReasoning = false },
             LlmParam.JsonSchema when r.Output.Kind == LlmOutputKind.JsonSchema => r with { Output = LlmOutputFormat.JsonObject },
             LlmParam.JsonMode when r.Output.Kind != LlmOutputKind.Text => r with { Output = LlmOutputFormat.Text },
             LlmParam.Temperature when r.Temperature is not null => r with { Temperature = null },
@@ -409,6 +412,7 @@ public sealed class LlmClient : ILlmChatClient, ILlmEmbeddingClient, ILlmModelLi
     private TimeSpan? RetryDelay(LlmException e, ref int busy, ref int rate)
     {
         if (e.RetryAfter is { } ra && ra > Endpoint.MaxRetryAfter) return null;
+        if (e.Kind == LlmErrorKind.Timeout && !Endpoint.RetryTimeouts) return null;
         switch (e.Kind)
         {
             case LlmErrorKind.RateLimited when rate < Endpoint.MaxRateLimitRetries:

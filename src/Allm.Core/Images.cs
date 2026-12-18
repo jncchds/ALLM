@@ -44,6 +44,9 @@ public sealed record ImageEndpoint
     /// <summary>Retries after a busy server, a 5xx or a timeout. Default 1: an image is expensive.</summary>
     public int MaxRetries { get; init; } = 1;
 
+    /// <summary>Whether a timeout is retried like a busy server. False fails on the first one.</summary>
+    public bool RetryTimeouts { get; init; } = true;
+
     public TimeSpan RetryBaseDelay { get; init; } = TimeSpan.FromSeconds(2);
 
     /// <summary>Steps when the request sets none. Z-Image needs a value (8 when null); Studio applies its own when null.</summary>

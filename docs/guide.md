@@ -5,6 +5,7 @@
 - Keep one `LlmEndpoint` per role: generation, utility, embedding, vision, transcription. Let an empty utility endpoint fall back to generation.
 - Clients are cheap to make; connections are pooled for the whole process. Share one `AllmClientOptions`.
 - Set `ReasoningEffort` explicitly on JSON tasks, usually `None`: a thinking model can spend a tight `MaxTokens` before it writes anything (LLM-002).
+- Slow local model: set a long `Timeout` and `RetryTimeouts = false`. Otherwise a timeout is retried `MaxRetries` times, and each retry sends the whole prompt again.
 
 ## Keys
 
@@ -14,8 +15,8 @@ Allm only sends the key it is given. In your project: encrypt it at rest, never 
 
 | `LlmException.Kind` | What to do |
 |---|---|
-| `Busy`, `RateLimited`, `ServerError`, `Timeout`, `Unreachable` | Already retried. Offer "try again" |
-| `QuotaExhausted` | Not retried. Further calls fail at once until the quota resets; say so |
+| `Busy`, `RateLimited`, `ServerError`, `Timeout`, `Unreachable` | Already retried (`Timeout` only with `RetryTimeouts`, the default). Offer "try again" |
+| `QuotaExhausted` | Not retried. Further calls with the same key fail at once until the quota resets; say so |
 | `ContextTooLong` | Shorten the history and call again |
 | `Auth` | The provider refused the key. Don't pass a 401 on to your own web client, which would sign the user out; return 502 with a reason (LLM-019) |
 | `Filtered` | The provider blocked the prompt |
@@ -32,7 +33,7 @@ Show users your own text. `ProviderMessage` is capped and fit for logs; `ErrorBo
 
 ## JSON answers
 
-Check `IsTruncated` first (LLM-006). Then `JsonExtract.Find`, `LenientJson` for parsing, and your own validation: a schema is a request, not a promise (LLM-013). `ValidateAndRetry` sends the reason for a rejection back to the model. Count answers you couldn't parse; never treat them as "nothing found" (LLM-014).
+Check `IsTruncated` first (LLM-006). Then `JsonExtract.Find`, `LenientJson` for parsing, and your own validation: a schema is a request, not a promise (LLM-013). `PartialJson.SalvageArray` keeps the finished elements of a cut array; `SalvageArrayJson` returns them as JSON text. `ValidateAndRetry` sends the reason for a rejection back to the model. Count answers you couldn't parse; never treat them as "nothing found" (LLM-014).
 
 ## Recording and privacy
 

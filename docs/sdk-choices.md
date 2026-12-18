@@ -38,4 +38,4 @@ Allm never drops a parameter silently: `LlmResponse.Notes` names what was left o
 | Anthropic, Claude 4.6 and later | effort `low` | adaptive thinking, effort `low` | `medium` | `high` |
 | Anthropic, older models: thinking budget, added to `max_tokens` | no thinking | 1024 | 8192 | 24576 |
 
-A null effort sends nothing: the model's own default applies. On recent Claude models "none" still allows some thinking, because they can't switch it off.
+A null effort leaves the model's own default in place. Only Gemini 2.5 and later get anything then: `includeThoughts` without a budget, because they think anyway and hide it otherwise. A model that refuses it gets the request again without it; `IncludeReasoning = false` never asks. On recent Claude models "none" still allows some thinking, because they can't switch it off.

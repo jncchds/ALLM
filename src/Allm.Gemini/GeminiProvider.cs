@@ -61,6 +61,24 @@ public sealed partial class GeminiProvider : ILlmProvider
     [GeneratedRegex(@"gemini-(1|2\.0)|gemma", RegexOptions.IgnoreCase)]
     private static partial Regex NoThinking();
 
+    /// <summary>Gemini 2.5 and later think by default, on a budget of their own.</summary>
+    private static bool Thinks(string model) => model.Contains("gemini-", StringComparison.OrdinalIgnoreCase) && !NoThinking().IsMatch(model);
+
+    /// <summary>The turns and the settings of a request, with a note for each thing changed or left out.</summary>
+    private static (List<Content> Contents, GenerateContentConfig Config) Build(LlmRequest r, string model, List<string> notes)
+    {
+        var config = Config(r, model, notes);
+        var contents = Contents(r.Messages);
+        if (contents.Count == 0 && config.SystemInstruction is { } system)
+        {
+            // Gemini refuses a request without a turn.
+            contents.Add(new Content { Role = "user", Parts = system.Parts });
+            config.SystemInstruction = null;
+            notes.Add("the system text was sent as the user turn: Gemini needs at least one");
+        }
+        return (contents, config);
+    }
+
     internal static GenerateContentConfig Config(LlmRequest r, string model, List<string> notes)
     {
         var c = new GenerateContentConfig
@@ -113,9 +131,14 @@ public sealed partial class GeminiProvider : ILlmProvider
                     ReasoningEffort.Medium => 8192,
                     _ => 24576,
                 };
-                c.ThinkingConfig = new ThinkingConfig { ThinkingBudget = budget, IncludeThoughts = budget > 0 };
+                c.ThinkingConfig = new ThinkingConfig { ThinkingBudget = budget, IncludeThoughts = budget > 0 && r.IncludeReasoning };
                 if (c.MaxOutputTokens is { } max) c.MaxOutputTokens = max + budget;
             }
+        }
+        else if (r.IncludeReasoning && Thinks(model))
+        {
+            // The model thinks anyway: ask to see it, and leave its budget and the cap alone.
+            c.ThinkingConfig = new ThinkingConfig { IncludeThoughts = true };
         }
         if (r.ExtraBody is { Count: > 0 }) notes.Add("extra body fields not sent: Google.GenAI has no place for them");
         return c;
@@ -176,25 +199,25 @@ public sealed partial class GeminiProvider : ILlmProvider
     public async Task<LlmResponse> CompleteAsync(LlmRequest request, string model, CancellationToken cancellationToken)
     {
         var b = new ResponseBuilder(request) { Model = model };
-        var config = Config(request, model, b.Notes);
+        var (contents, config) = Build(request, model, b.Notes);
         using var scope = CallToken.Use(cancellationToken);
         try
         {
-            var r = await _client.Models.GenerateContentAsync(model, Contents(request.Messages), config, cancellationToken).ConfigureAwait(false);
+            var r = await _client.Models.GenerateContentAsync(model, contents, config, cancellationToken).ConfigureAwait(false);
             if (!Read(r, b, out _, out _)) throw new LlmException(LlmErrorKind.BadResponse, $"{Endpoint}: the answer has no candidates.") { HttpStatus = 200 };
             return b.Build();
         }
         catch (Exception e) when (Map(e) is { } le)
         {
-            throw le;
+            throw ThoughtsRefused(le, request, config) ?? le;
         }
     }
 
     public async IAsyncEnumerable<LlmStreamChunk> StreamAsync(LlmRequest request, string model, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var b = new ResponseBuilder(request) { Model = model };
-        var config = Config(request, model, b.Notes);
-        await using var e = _client.Models.GenerateContentStreamAsync(model, Contents(request.Messages), config, cancellationToken).GetAsyncEnumerator(cancellationToken);
+        var (contents, config) = Build(request, model, b.Notes);
+        await using var e = _client.Models.GenerateContentStreamAsync(model, contents, config, cancellationToken).GetAsyncEnumerator(cancellationToken);
         while (true)
         {
             string text, reasoning;
@@ -207,13 +230,34 @@ public sealed partial class GeminiProvider : ILlmProvider
             }
             catch (Exception ex) when (Map(ex) is { } le)
             {
-                throw le;
+                throw ThoughtsRefused(le, request, config) ?? le;
             }
             if (text.Length > 0 || reasoning.Length > 0)
                 yield return new LlmStreamChunk { TextDelta = text.Length > 0 ? text : null, ReasoningDelta = reasoning.Length > 0 ? reasoning : null };
         }
         if (b.RawFinish is null) throw new LlmException(LlmErrorKind.BadResponse, $"{Endpoint}: the stream ended before a finish reason.");
+        if (b.FlushTail() is { } tail) yield return tail;
         yield return new LlmStreamChunk { Completed = b.Build() };
+    }
+
+    [GeneratedRegex("think|include_?thoughts", RegexOptions.IgnoreCase)]
+    private static partial Regex AboutThinking();
+
+    /// <summary>
+    /// A 400 about the thoughts Allm asked for by itself (no effort was set), as a refused
+    /// <see cref="LlmParam.IncludeReasoning"/>, so the call is resent without them. It is kept apart from
+    /// <see cref="LlmParam.ReasoningEffort"/>: the model may still take an effort the caller sets.
+    /// </summary>
+    private static LlmException? ThoughtsRefused(LlmException e, LlmRequest r, GenerateContentConfig config)
+    {
+        if (r.ReasoningEffort is not null || config.ThinkingConfig is null || e.HttpStatus != 400) return null;
+        var refused = e.Kind == LlmErrorKind.ParamRejected ? e.RejectedParam == LlmParam.ReasoningEffort
+            : e.Kind == LlmErrorKind.BadRequest && AboutThinking().IsMatch(e.ProviderMessage ?? "");
+        return !refused ? null : new LlmException(LlmErrorKind.ParamRejected, e.Message, e)
+        {
+            HttpStatus = e.HttpStatus, ProviderMessage = e.ProviderMessage, ProviderCode = e.ProviderCode, RetryAfter = e.RetryAfter,
+            RequestId = e.RequestId, ErrorBody = e.ErrorBody, RejectedParam = LlmParam.IncludeReasoning,
+        };
     }
 
     /// <summary>Adds one response (or stream event) to the builder. False when it has no candidate.</summary>

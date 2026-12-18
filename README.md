@@ -47,7 +47,7 @@ The packages are on GitHub Packages, which asks for a login even for public pack
 </configuration>
 ```
 
-Pin an exact version (the newest is at the top of [RELEASE_NOTES.md](RELEASE_NOTES.md)): `<PackageReference Include="Allm" Version="0.1.0" />`.
+Pin an exact version (the newest is at the top of [RELEASE_NOTES.md](RELEASE_NOTES.md)): `<PackageReference Include="Allm" Version="0.1.1" />`.
 
 Then log in. Never commit the token.
 

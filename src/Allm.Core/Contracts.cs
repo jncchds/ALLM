@@ -54,6 +54,13 @@ public sealed record LlmEndpoint
     /// <summary>Retries of per-minute rate limits (429 that is not a spent quota). Separate from <see cref="MaxRetries"/> (LLM-005).</summary>
     public int MaxRateLimitRetries { get; init; } = 2;
 
+    /// <summary>
+    /// Whether a timeout is retried like a busy server. False fails on the first one: on a slow local
+    /// model each retry sends the whole prompt again and waits the full <see cref="Timeout"/> again.
+    /// Busy, server errors, unreachable and rate limits are retried either way.
+    /// </summary>
+    public bool RetryTimeouts { get; init; } = true;
+
     public TimeSpan RetryBaseDelay { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>A <c>Retry-After</c> longer than this is not waited for: the call fails with the error instead.</summary>
@@ -257,6 +264,13 @@ public sealed record LlmRequest
     public IReadOnlyList<string>? Stop { get; init; }
     public int? Seed { get; init; }
     public ReasoningEffort? ReasoningEffort { get; init; }
+
+    /// <summary>
+    /// Ask for the model's reasoning text where the provider sends it only on request (Gemini's thought
+    /// summaries). On by default; it doesn't change how much the model thinks. Other providers send
+    /// what they have either way.
+    /// </summary>
+    public bool IncludeReasoning { get; init; } = true;
     public LlmOutputFormat Output { get; init; } = LlmOutputFormat.Text;
     public IReadOnlyList<LlmToolDefinition>? Tools { get; init; }
     public LlmToolChoice? ToolChoice { get; init; }
@@ -358,7 +372,11 @@ public sealed record EmbeddingRequest
 
 public sealed record EmbeddingResponse(IReadOnlyList<float[]> Vectors, string Model, LlmUsage? Usage);
 
-public sealed record LlmModelInfo(string Id, string? DisplayName = null, string? OwnedBy = null, int? ContextLength = null);
+public sealed record LlmModelInfo(string Id, string? DisplayName = null, string? OwnedBy = null, int? ContextLength = null)
+{
+    /// <summary>The model's size on disk in bytes, where the server says (Ollama).</summary>
+    public long? SizeBytes { get; init; }
+}
 
 public sealed record TranscriptionRequest
 {

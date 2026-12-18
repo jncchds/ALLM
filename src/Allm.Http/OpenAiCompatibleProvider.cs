@@ -28,7 +28,7 @@ public sealed class OpenAiCompatibleProvider : ILlmProvider
     public OpenAiCompatibleProvider(LlmEndpoint endpoint, HttpMessageHandler? handler = null)
     {
         Endpoint = endpoint;
-        _base = AllmHttp.WithSlash(endpoint.BaseUrl ?? endpoint.Kind switch
+        _base = Root(endpoint.BaseUrl ?? endpoint.Kind switch
         {
             LlmProviderKind.OpenRouter => OpenRouterUrl,
             LlmProviderKind.GeminiOpenAi => GeminiOpenAiUrl,
@@ -43,6 +43,15 @@ public sealed class OpenAiCompatibleProvider : ILlmProvider
             _ => "openai-compatible",
         };
         _http = AllmHttp.CreateClient(handler, Name);
+    }
+
+    /// <summary>The API root: a pasted address of the chat call itself (…/v1/chat/completions) is accepted and trimmed.</summary>
+    private static Uri Root(Uri u)
+    {
+        const string call = "/chat/completions/";
+        var b = new UriBuilder(AllmHttp.WithSlash(u));
+        if (b.Path.EndsWith(call, StringComparison.OrdinalIgnoreCase)) b.Path = b.Path[..^(call.Length - 1)];
+        return b.Uri;
     }
 
     public LlmEndpoint Endpoint { get; }
@@ -276,6 +285,7 @@ public sealed class OpenAiCompatibleProvider : ILlmProvider
         }
         if (!sawChoice)
             throw new LlmException(LlmErrorKind.BadResponse, $"{Endpoint}: the stream carried no choices.") { HttpStatus = (int)resp.StatusCode };
+        if (b.FlushTail() is { } tail) yield return tail;
         yield return new LlmStreamChunk { Completed = b.Build() };
     }
 

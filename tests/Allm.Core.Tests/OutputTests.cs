@@ -100,10 +100,81 @@ public class LenientJsonTests
         Assert.True(LenientJson.GetBool(r.GetProperty("e")));
         Assert.True(LenientJson.TryGet(r, "A", out _));
     }
+
+    [Fact]
+    public void Text_takes_any_kind()
+    {
+        using var doc = JsonDocument.Parse("""{"s":"x","n":1.5,"b":true,"z":null,"a":["one",2,"",["three",null]],"o":{"k":1}}""");
+        var r = doc.RootElement;
+        Assert.Equal("x", LenientJson.Text(r, "s"));
+        Assert.Equal("x", LenientJson.Text(r, "S"));
+        Assert.Equal("1.5", LenientJson.Text(r, "n"));
+        Assert.Equal("true", LenientJson.Text(r, "b"));
+        Assert.Equal("", LenientJson.Text(r, "z"));
+        Assert.Equal("one, 2, three", LenientJson.Text(r, "a"));
+        Assert.Equal("{\"k\":1}", LenientJson.Text(r, "o"));
+        Assert.Equal("", LenientJson.Text(r, "missing"));
+        Assert.Equal("", LenientJson.Text(r.GetProperty("s"), "not an object"));
+    }
+
+    [Theory]
+    [InlineData("3", 3)]
+    [InlineData("1.0", 1)]
+    [InlineData("2.6", 3)]
+    [InlineData("-4", -4)]
+    [InlineData("\" 7 \"", 7)]
+    [InlineData("\"2.6\"", 3)]
+    [InlineData("\"Chapter 3\"", 3)]
+    [InlineData("\"Chapter-3\"", 3)]
+    [InlineData("\"about -2 degrees\"", -2)]
+    [InlineData("\"none\"", null)]
+    [InlineData("\"\"", null)]
+    [InlineData("null", null)]
+    [InlineData("true", null)]
+    [InlineData("[3]", null)]
+    [InlineData("99999999999", null)]
+    [InlineData("\"no. 99999999999\"", null)]
+    [InlineData("1e999", null)]
+    public void Int_finds_the_number(string json, int? expected)
+    {
+        using var doc = JsonDocument.Parse($"{{\"v\":{json}}}");
+        Assert.Equal(expected, LenientJson.Int(doc.RootElement, "v"));
+        Assert.Null(LenientJson.Int(doc.RootElement, "missing"));
+        Assert.Null(LenientJson.Int(doc.RootElement.GetProperty("v"), "v"));
+    }
 }
 
 public class PartialJsonTests
 {
+    /// <summary>abook's own cases for its PartialJson, with the text it returned.</summary>
+    [Theory]
+    [InlineData("""[{"name":"Ana"},{"name":"Bo"}]""", """[{"name":"Ana"},{"name":"Bo"}]""", true)]
+    [InlineData("""[{"name":"Ana","arc":"grows"},{"name":"Bo","arc":"fal""", """[{"name":"Ana","arc":"grows"}]""", false)]
+    [InlineData("""[{"name":"Ana"},{"name":"Bo"},""", """[{"name":"Ana"},{"name":"Bo"}]""", false)]
+    [InlineData("""[{"notes":"uses [brackets] and {braces}"},{"name":"Bo""", """[{"notes":"uses [brackets] and {braces}"}]""", false)]
+    [InlineData("""[{"notes":"she said \"go\" [now]"},{"name":"B""", """[{"notes":"she said \"go\" [now]"}]""", false)]
+    [InlineData("""[{"n":1,"who":["Ana","Bo"]},{"n":2,"who":["Ana""", """[{"n":1,"who":["Ana","Bo"]}]""", false)]
+    [InlineData("```json\n[{\"name\":\"Ana\"}]\n```", """[{"name":"Ana"}]""", true)]
+    [InlineData("""<think>I will list [two] characters</think>[{"name":"Ana"}]""", """[{"name":"Ana"}]""", true)]
+    [InlineData("<think>let me plan the [list] of characters", "", false)]
+    [InlineData("""Sure — here is the [requested] list: [{"name":"Ana"}]""", """[{"name":"Ana"}]""", true)]
+    [InlineData("""["one","two"]""", "", false)]
+    [InlineData("""[{"name":"Ana"}]  Hope this helps!""", """[{"name":"Ana"}]""", true)]
+    [InlineData("""[{"name":"An""", "", false)]
+    [InlineData("no json at all", "", false)]
+    [InlineData("", "", false)]
+    [InlineData("[]", "[]", true)]
+    // Beyond abook's: wrapped twice, a cut first element with a list in it, and JSON a strict parser refuses.
+    [InlineData("""[[{"name":"Ana"}]]""", """[{"name":"Ana"}]""", true)]
+    [InlineData("""[{"name":"Ana","knows":[{"who":"Bo"}],"arc":"unfin""", "", false)]
+    [InlineData("""[{"name":"Žofie",},]""", """[{"name":"Žofie"}]""", true)]
+    public void Salvages_as_json_text(string raw, string json, bool complete) =>
+        Assert.Equal((json, complete), PartialJson.SalvageArrayJson(raw));
+
+    [Fact]
+    public void Salvages_a_named_property_as_json_text() =>
+        Assert.Equal(("""["a","b"]""", false), PartialJson.SalvageArrayJson("""{"rows":[{"x":1}],"tags":["a","b","c""", "tags"));
+
     [Fact]
     public void Salvages_complete_elements_of_a_cut_array()
     {
@@ -137,6 +208,47 @@ public class PartialJsonTests
         var (items, complete) = PartialJson.SalvageArray("[1, \"two\", true, 4");
         Assert.Equal(3, items.Count);
         Assert.False(complete);
+    }
+
+    [Theory]
+    [InlineData("Sure, here is the [requested] list: [{\"a\":1}]", 1, true)]
+    [InlineData("As [1] and [2] say: [{\"a\":1},{\"a\":2},{\"a\"", 2, false)]
+    [InlineData("Using {name} as asked: [{\"a\":1}]", 1, true)]
+    [InlineData("[] is wrong, so: [{\"a\":1}]", 1, true)]
+    [InlineData("Format [{\"a\": ...}]: [{\"a\":1}]", 1, true)]
+    [InlineData("the [requested] list is empty: []", 0, true)]
+    public void Prose_in_brackets_does_not_hide_the_array(string raw, int count, bool complete)
+    {
+        var (items, done) = PartialJson.SalvageArray(raw);
+        Assert.Equal(count, items.Count);
+        Assert.Equal(complete, done);
+        Assert.All(items, i => Assert.Equal(JsonValueKind.Object, i.ValueKind));
+    }
+
+    [Theory]
+    [InlineData("[[{\"a\":1}],[{\"a\":2}]]", 2, true)] // an array of arrays is not replaced by its first row
+    [InlineData("{\"note\":\"see [1]\"}", 0, false)]
+    [InlineData("[\"a\",\"b\"] as asked", 2, true)]
+    public void Arrays_that_worked_in_0_1_0_still_do(string raw, int count, bool complete)
+    {
+        var (items, done) = PartialJson.SalvageArray(raw);
+        Assert.Equal(count, items.Count);
+        Assert.Equal(complete, done);
+    }
+
+    [Fact]
+    public void A_list_inside_the_cut_first_element_is_not_the_answer()
+    {
+        var (items, complete) = PartialJson.SalvageArray("[{\"name\":\"Ana\",\"knows\":[{\"who\":\"Bo\"}],\"arc\":\"unfin");
+        Assert.Empty(items);
+        Assert.False(complete);
+    }
+
+    [Fact]
+    public void A_named_property_is_the_only_place_looked_at()
+    {
+        var (items, _) = PartialJson.SalvageArray("{\"tags\":[\"a\"],\"rows\":[{\"x\":1}]}", "tags");
+        Assert.Equal("a", Assert.Single(items).GetString());
     }
 }
 

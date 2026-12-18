@@ -44,6 +44,97 @@ public class GeminiAnthropicTests
         Assert.Contains(r.Notes, n => n.Contains("ReasoningEffort", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("gemini-2.5-flash", true)]
+    [InlineData("gemini-3-pro-preview", true)]
+    [InlineData("gemini-flash-latest", true)]
+    [InlineData("gemini-2.0-flash", false)]
+    [InlineData("gemini-1.5-pro", false)]
+    [InlineData("gemma-4-31b-it", false)]
+    public async Task Gemini_without_an_effort_asks_for_thoughts_and_leaves_the_budget_alone(string model, bool asks)
+    {
+        var server = new FakeLlmServer();
+        server.Enqueue(FakeReply.WithReasoning("hi", "a thought"));
+        var r = await TestClients.Create(server, LlmProviderKind.Gemini, e => e with { Model = model })
+            .CompleteAsync(LlmRequest.From(null, "q") with { MaxTokens = 500 }, Ct);
+        var thinking = server.LastRequest.Param(LlmParam.ReasoningEffort);
+        if (asks) Assert.Equal("{\"includeThoughts\":true}", thinking!.ToJsonString());
+        else Assert.Null(thinking);
+        Assert.Equal(500, server.LastRequest.Number(LlmParam.MaxTokens));
+        Assert.Empty(r.Notes);
+    }
+
+    [Theory]
+    [InlineData(false, "Invalid JSON payload received. Unknown name \"thinkingConfig\": Cannot find field.")]
+    [InlineData(true, "Invalid JSON payload received. Unknown name \"thinkingConfig\": Cannot find field.")]
+    [InlineData(false, "Thinking_config.include_thoughts is only enabled when thinking is enabled.")]
+    [InlineData(true, "Thinking_config.include_thoughts is only enabled when thinking is enabled.")]
+    public async Task Gemini_refusing_thoughts_still_answers_and_is_remembered(bool stream, string message)
+    {
+        var server = new FakeLlmServer().When(q => q.Json?["generationConfig"]?["thinkingConfig"] is { } t && t["thinkingBudget"] is null
+            ? new FakeReply { Error = FakeErrorKind.BadRequest, ErrorMessage = message } : null);
+        var client = TestClients.Create(server, LlmProviderKind.Gemini, e => e with { Model = "gemini-2.5-flash-lite" });
+        var req = LlmRequest.From("sys", "q");
+        Task<LlmResponse> Ask(LlmRequest x) => stream ? client.StreamToEndAsync(x, cancellationToken: Ct) : client.CompleteAsync(x, Ct);
+
+        var first = await Ask(req);
+        Assert.Equal("Hello from the fake.", first.Text);
+        Assert.Contains(first.Notes, n => n.Contains("dropped", StringComparison.Ordinal));
+        Assert.Equal(2, server.CallCount);
+        await Ask(req);
+        Assert.Equal(3, server.CallCount);
+        // Only the unasked-for thoughts were refused: an effort the caller sets is still sent.
+        await Ask(req with { ReasoningEffort = ReasoningEffort.Low });
+        Assert.Equal(4, server.CallCount);
+        Assert.Equal(1024, server.LastRequest.Param(LlmParam.ReasoningEffort)!["thinkingBudget"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task Gemini_refusing_an_effort_is_resent_once_without_any_thinking_config()
+    {
+        var server = new FakeLlmServer().RejectParam(LlmParam.ReasoningEffort);
+        await TestClients.Create(server, LlmProviderKind.Gemini, e => e with { Model = "gemini-2.5-flash" }).CompleteAsync(SdkProviderTests.Full(), Ct);
+        Assert.Equal(2, server.CallCount);
+        Assert.False(server.LastRequest.Has(LlmParam.ReasoningEffort));
+    }
+
+    [Fact]
+    public async Task Gemini_IncludeReasoning_false_asks_for_no_thoughts()
+    {
+        var server = new FakeLlmServer();
+        var client = TestClients.Create(server, LlmProviderKind.Gemini, e => e with { Model = "gemini-2.5-flash" });
+        var req = LlmRequest.From(null, "q") with { IncludeReasoning = false };
+        await client.CompleteAsync(req, Ct);
+        Assert.Null(server.LastRequest.Param(LlmParam.ReasoningEffort));
+        await client.CompleteAsync(req with { ReasoningEffort = ReasoningEffort.Low }, Ct);
+        Assert.False(server.LastRequest.Param(LlmParam.ReasoningEffort)!["includeThoughts"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task Gemini_other_400_is_not_taken_for_refused_thoughts()
+    {
+        var server = new FakeLlmServer { Default = new FakeReply { Error = FakeErrorKind.BadRequest, ErrorMessage = "Function call is missing a thought_signature in functionCall parts." } };
+        var e = await Assert.ThrowsAsync<LlmException>(() => TestClients.Create(server, LlmProviderKind.Gemini, e => e with { Model = "gemini-3-pro" }).CompleteAsync(null, "q", Ct));
+        Assert.Equal(LlmErrorKind.BadRequest, e.Kind);
+        Assert.Equal(1, server.CallCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Gemini_system_only_request_goes_as_the_user_turn(bool stream)
+    {
+        var server = new FakeLlmServer();
+        var client = TestClients.Create(server, LlmProviderKind.Gemini);
+        var req = new LlmRequest { Messages = [LlmMessage.System("one"), LlmMessage.System("two")] };
+        var r = stream ? await client.StreamToEndAsync(req, cancellationToken: Ct) : await client.CompleteAsync(req, Ct);
+        var turn = Assert.Single(server.LastRequest.Messages!)!;
+        Assert.Equal("user", turn["role"]!.GetValue<string>());
+        Assert.Equal("one\n\ntwo", turn["parts"]![0]!["text"]!.GetValue<string>());
+        Assert.Null(server.LastRequest.Json!["systemInstruction"]);
+        Assert.Contains(r.Notes, n => n.Contains("user turn", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task Gemini_images_schema_and_named_nested_tool()
     {

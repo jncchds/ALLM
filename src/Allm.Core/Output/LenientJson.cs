@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace Allm.Output;
 
@@ -8,7 +9,7 @@ namespace Allm.Output;
 /// Readers for model-written JSON (LLM-013): numbers written as strings, <c>1.0</c> where an int is
 /// expected, trailing commas and comments.
 /// </summary>
-public static class LenientJson
+public static partial class LenientJson
 {
     public static readonly JsonDocumentOptions DocumentOptions = new()
     {
@@ -70,6 +71,42 @@ public static class LenientJson
         JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False => e.GetRawText(),
         _ => null,
     };
+
+    /// <summary>
+    /// Any value as text, for fields that are shown or stored as prose: an array becomes its items joined
+    /// with ", " (empty ones left out), null becomes "", an object its JSON. <see cref="GetString"/> is the strict one.
+    /// </summary>
+    public static string Text(JsonElement e) => e.ValueKind switch
+    {
+        JsonValueKind.String => e.GetString() ?? "",
+        JsonValueKind.Null or JsonValueKind.Undefined => "",
+        JsonValueKind.Array => string.Join(", ", e.EnumerateArray().Select(Text).Where(s => s.Length > 0)),
+        _ => e.GetRawText(),
+    };
+
+    /// <summary>The property <paramref name="name"/> as text (see <see cref="Text(JsonElement)"/>); "" when it is missing.</summary>
+    public static string Text(JsonElement obj, string name) => TryGet(obj, name, out var v) ? Text(v) : "";
+
+    /// <summary>
+    /// The number a value holds, however it is written: <c>2.6</c> is rounded, <c>"Chapter 3"</c> is 3.
+    /// Null when there is none. <see cref="GetInt"/> is the strict one.
+    /// </summary>
+    public static int? Int(JsonElement e)
+    {
+        if (GetDouble(e) is { } d) return Round(d);
+        if (e.ValueKind != JsonValueKind.String) return null;
+        var m = FirstNumber().Match(e.GetString()!);
+        return m.Success ? Round(double.Parse(m.Value, CultureInfo.InvariantCulture)) : null;
+
+        static int? Round(double d) => Math.Round(d) is >= int.MinValue and <= int.MaxValue and var r ? (int)r : null;
+    }
+
+    /// <summary>The property <paramref name="name"/> as a number (see <see cref="Int(JsonElement)"/>); null when it is missing.</summary>
+    public static int? Int(JsonElement obj, string name) => TryGet(obj, name, out var v) ? Int(v) : null;
+
+    /// <summary>A minus counts only where it isn't a hyphen ("Chapter-3").</summary>
+    [GeneratedRegex(@"(?:(?<!\w)-)?[0-9]+(?:\.[0-9]+)?")]
+    private static partial Regex FirstNumber();
 
     /// <summary>A property, matched case-insensitively.</summary>
     public static bool TryGet(JsonElement obj, string name, out JsonElement value)

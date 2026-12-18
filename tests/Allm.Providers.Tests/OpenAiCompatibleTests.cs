@@ -122,6 +122,21 @@ public class OpenAiCompatibleWireTests
         Assert.Equal("weather", Assert.Single(r.ToolCalls).Arguments!.Value.GetProperty("query").GetString());
     }
 
+    [Theory]
+    [InlineData(LlmProviderKind.OpenAiCompatible, "/v1/chat/completions", "/v1/")]
+    [InlineData(LlmProviderKind.OpenAiCompatible, "/proxy/v1/Chat/Completions/", "/proxy/v1/")]
+    [InlineData(LlmProviderKind.OpenRouter, "/api/v1/chat/completions", "/api/v1/")]
+    [InlineData(LlmProviderKind.OpenAiCompatible, "/v1", "/v1/")]
+    public async Task A_pasted_chat_completions_address_is_trimmed(LlmProviderKind kind, string pasted, string root)
+    {
+        var server = new FakeLlmServer();
+        var client = TestClients.Create(server, kind, e => e with { BaseUrl = new Uri(FakeLlmServer.BaseHost + pasted) });
+        await client.CompleteAsync(null, "q", Ct);
+        Assert.Equal(root + "chat/completions", server.LastRequest.Path);
+        await client.ListModelsAsync(Ct);
+        Assert.Equal(root + "models", server.LastRequest.Path);
+    }
+
     [Fact]
     public async Task Extra_body_is_merged()
     {
@@ -217,6 +232,46 @@ public class PipelineTests
         Assert.Equal(1, server.CallCount);
     }
 
+    [Theory]
+    [InlineData(QuotaScope.Model)]
+    [InlineData(QuotaScope.Endpoint)]
+    public async Task Spent_quota_blocks_only_the_key_that_spent_it(QuotaScope scope) // LLM-005, many users in one app
+    {
+        var server = new FakeLlmServer();
+        server.Enqueue(FakeReply.Fail(FakeErrorKind.QuotaPerDay), FakeReply.Ok("for bob"));
+        var options = new AllmClientOptions { Handler = server, ParamMemory = new(), QuotaGate = new() { Scope = scope } };
+        LlmClient As(string key) => TestClients.Create(server, LlmProviderKind.Gemini, e => e with { ApiKey = key }, options);
+        await Assert.ThrowsAsync<LlmException>(() => As("alice-secret").CompleteAsync(null, "q", Ct));
+        Assert.Equal("for bob", (await As("bob-secret").CompleteAsync(null, "q", Ct)).Text);
+        // A new client with the same key is still blocked, and the key is not in what it says.
+        var e = await Assert.ThrowsAsync<LlmException>(() => As("alice-secret").CompleteAsync(null, "q", Ct));
+        Assert.Equal(LlmErrorKind.QuotaExhausted, e.Kind);
+        Assert.DoesNotContain("alice-secret", e.ToString(), StringComparison.Ordinal);
+        Assert.Equal(2, server.CallCount);
+    }
+
+    public static TheoryData<LlmProviderKind, string> StreamTails()
+    {
+        var data = new TheoryData<LlmProviderKind, string>();
+        foreach (var kind in Enum.GetValues<LlmProviderKind>())
+            foreach (var text in new[] { "It is 1 <", "It ends in <th", "Cut at </thin", "<think>a plan cut at </th" })
+                data.Add(kind, text);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(StreamTails))]
+    public async Task Stream_deltas_carry_the_whole_text_when_it_ends_like_a_tag(LlmProviderKind kind, string text) // LLM-015
+    {
+        var server = new FakeLlmServer();
+        server.Enqueue(FakeReply.Ok(text));
+        string shown = "", thought = "";
+        var done = await TestClients.Create(server, kind).StreamToEndAsync(LlmRequest.From(null, "q"), t => shown += t, r => thought += r, Ct);
+        Assert.Equal(done.Text, shown);
+        Assert.Equal(done.Reasoning ?? "", thought);
+        Assert.Equal(text.Replace("<think>", "", StringComparison.Ordinal), shown + thought);
+    }
+
     [Fact]
     public async Task Rate_limit_and_busy_budgets_are_separate()
     {
@@ -251,6 +306,34 @@ public class PipelineTests
         var r = await client.CompleteAsync(null, "q", Ct);
         Assert.Equal("ok", r.Text);
         Assert.Equal(2, server.CallCount);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task RetryTimeouts_false_fails_on_the_first_timeout(bool retry, bool stream)
+    {
+        var server = new FakeLlmServer { Default = new FakeReply { Text = "late", HeaderDelay = TimeSpan.FromSeconds(30) } };
+        var client = TestClients.Create(server, LlmProviderKind.OpenAiCompatible, e => e with { Timeout = TimeSpan.FromMilliseconds(150), RetryTimeouts = retry });
+        var req = LlmRequest.From(null, "q");
+        var e = await Assert.ThrowsAsync<LlmException>(() => stream ? client.StreamToEndAsync(req, cancellationToken: Ct) : client.CompleteAsync(req, Ct));
+        Assert.Equal(LlmErrorKind.Timeout, e.Kind);
+        Assert.Equal(retry ? 3 : 1, server.CallCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RetryTimeouts_false_still_retries_the_rest(bool stream)
+    {
+        var server = new FakeLlmServer();
+        server.Enqueue(FakeReply.Fail(FakeErrorKind.Busy), FakeReply.Fail(FakeErrorKind.ServerError), FakeReply.Ok("ok"));
+        var client = TestClients.Create(server, LlmProviderKind.OpenAiCompatible, e => e with { RetryTimeouts = false });
+        var req = LlmRequest.From(null, "q");
+        Assert.Equal("ok", (stream ? await client.StreamToEndAsync(req, cancellationToken: Ct) : await client.CompleteAsync(req, Ct)).Text);
+        Assert.Equal(3, server.CallCount);
     }
 
     [Fact]

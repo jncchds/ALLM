@@ -309,6 +309,7 @@ public sealed partial class AnthropicProvider : ILlmProvider
                 yield return new LlmStreamChunk { TextDelta = text.Length > 0 ? text : null, ReasoningDelta = reasoning.Length > 0 ? reasoning : null };
         }
         if (!stopped) throw new LlmException(LlmErrorKind.BadResponse, $"{Endpoint}: the stream ended before message_stop.");
+        if (b.FlushTail() is { } tail) yield return tail;
         yield return new LlmStreamChunk { Completed = b.Build() };
     }
 

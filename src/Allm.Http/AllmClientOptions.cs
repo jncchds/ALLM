@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Allm.Http;
 
@@ -56,16 +58,17 @@ public sealed class ParamMemory
 
 public enum QuotaScope
 {
-    /// <summary>A spent quota blocks calls to the same endpoint and model.</summary>
+    /// <summary>A spent quota blocks calls to the same endpoint and model with the same API key.</summary>
     Model,
-    /// <summary>A spent quota blocks every call to the same endpoint, chat and embeddings (adate).</summary>
+    /// <summary>A spent quota blocks every call to the same endpoint with the same API key, chat and embeddings (adate).</summary>
     Endpoint,
 }
 
 /// <summary>
 /// After a per-day quota error, calls fail at once without reaching the provider until the
 /// quota resets (adate CountingLlmClient). Also used when a rate limit asks for a wait longer
-/// than <see cref="LlmEndpoint.MaxRetryAfter"/>.
+/// than <see cref="LlmEndpoint.MaxRetryAfter"/>. A quota belongs to an API key: calls with another
+/// key are not blocked.
 /// </summary>
 public sealed class QuotaGate
 {
@@ -80,7 +83,15 @@ public sealed class QuotaGate
 
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
-    private string Key(LlmEndpoint e, string? model) => Scope == QuotaScope.Endpoint ? $"{e.Kind}|{e.BaseUrl}" : $"{e.Kind}|{e.BaseUrl}|{model}";
+    private string Key(LlmEndpoint e, string? model)
+    {
+        var account = $"{e.Kind}|{e.BaseUrl}|{KeyHash(e.ApiKey)}";
+        return Scope == QuotaScope.Endpoint ? account : $"{account}|{model}";
+    }
+
+    /// <summary>Tells keys apart without keeping them: the gate outlives the clients that hold them.</summary>
+    private static string KeyHash(string? apiKey) =>
+        string.IsNullOrEmpty(apiKey) ? "" : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(apiKey)));
 
     public void Block(LlmEndpoint e, string? model, LlmException cause)
     {

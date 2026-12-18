@@ -47,6 +47,17 @@ public sealed class ResponseBuilder(LlmRequest request)
         return _splitter.Push(delta);
     }
 
+    /// <summary>
+    /// What the think splitter still holds back because it could have become a tag ("… &lt;th"), as a
+    /// last delta. Null when there is nothing. A streaming provider yields it before the final chunk.
+    /// </summary>
+    public LlmStreamChunk? FlushTail()
+    {
+        var (text, reasoning) = _splitter.Flush();
+        return text.Length == 0 && reasoning.Length == 0 ? null
+            : new LlmStreamChunk { TextDelta = text.Length > 0 ? text : null, ReasoningDelta = reasoning.Length > 0 ? reasoning : null };
+    }
+
     public void AddReasoning(string? delta)
     {
         if (!string.IsNullOrEmpty(delta)) _reasoning.Append(delta);

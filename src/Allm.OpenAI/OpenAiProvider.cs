@@ -199,6 +199,7 @@ public sealed class OpenAiProvider : ILlmProvider
                 yield return new LlmStreamChunk { TextDelta = text.Length > 0 ? text : null, ReasoningDelta = r.Length > 0 ? r : null };
         }
         if (!any) throw new LlmException(LlmErrorKind.BadResponse, $"{Endpoint}: the stream carried no updates.");
+        if (b.FlushTail() is { } tail) yield return tail;
         yield return new LlmStreamChunk { Completed = b.Build() };
     }
 

@@ -1,5 +1,18 @@
 # Release Notes
 
+## v0.1.1 — 2026-12-18
+
+- fix: a spent quota blocks only the API key that spent it, not every user of the same endpoint (fixes LLM-005)
+- fix: streams no longer lose the end of a text that looks like the start of a think tag, such as a last `<` (fixes LLM-015)
+- fix: Gemini returns its thoughts when no `ReasoningEffort` is set; `LlmRequest.IncludeReasoning = false` turns that off (fixes LLM-015)
+- fix: Gemini accepts a request that has only system messages
+- fix: `PartialJson.SalvageArray` finds the array of objects behind brackets in prose, such as "the [requested] list" (fixes LLM-013)
+- fix: OpenAI-compatible endpoints accept an address that ends in `/chat/completions`
+- feat: `RetryTimeouts = false` on `LlmEndpoint` and `ImageEndpoint` fails on the first timeout instead of sending the prompt again
+- feat: `PartialJson.SalvageArrayJson` returns the salvaged array as JSON text
+- feat: `LenientJson.Text` and `LenientJson.Int` read a field however the model wrote it: lists as text, "Chapter 3" as 3
+- feat: `LlmModelInfo.SizeBytes`, filled for Ollama
+
 ## v0.1.0 — 2026-12-12
 
 - feat: one client (`AllmFactory.Create`) for OpenAI-compatible servers (LM Studio, llama.cpp, vLLM), OpenAI, OpenRouter, Ollama, Gemini (native and its OpenAI layer) and Anthropic

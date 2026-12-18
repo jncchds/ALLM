@@ -84,6 +84,16 @@ public class SdkProviderTests
     }
 
     [Fact]
+    public async Task Ollama_models_carry_their_size()
+    {
+        var server = new FakeLlmServer();
+        server.Enqueue(FakeReply.Raw(200, """{"models":[{"name":"qwen3:8b","model":"qwen3:8b","size":5225388164},{"name":"no-size"}]}"""));
+        var models = await TestClients.Create(server, LlmProviderKind.Ollama).ListModelsAsync(Ct);
+        Assert.Equal([5225388164, null], models.Select(m => m.SizeBytes));
+        Assert.Null((await TestClients.Create(server, LlmProviderKind.OpenAiCompatible).ListModelsAsync(Ct))[0].SizeBytes);
+    }
+
+    [Fact]
     public async Task OpenAI_images_tools_and_schema()
     {
         var server = new FakeLlmServer();
