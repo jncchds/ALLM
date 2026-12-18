@@ -33,6 +33,37 @@ public interface ILlmTranscriptionClient
     Task<TranscriptionResponse> TranscribeAsync(TranscriptionRequest request, CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// Downloads a model to the server (abook). Only Ollama can; other providers throw
+/// <see cref="LlmException"/> with <see cref="LlmErrorKind.NotSupported"/>.
+/// </summary>
+public interface ILlmModelPuller
+{
+    LlmEndpoint Endpoint { get; }
+
+    /// <summary>
+    /// Downloads <paramref name="model"/> (the endpoint's model when null), yielding progress as the server
+    /// reports it. Ends normally only after the server reported <see cref="LlmPullProgress.Success"/>, which is
+    /// the last item; any other end throws <see cref="LlmException"/>. Cancelling, or leaving the loop, closes
+    /// the connection and Ollama stops the download; a later pull of the same model resumes it.
+    /// </summary>
+    IAsyncEnumerable<LlmPullProgress> PullAsync(string? model = null, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// One step of a model download. A model comes in several layers, one after another, so
+/// <see cref="Total"/> and <see cref="Completed"/> count the current layer, not the whole model.
+/// </summary>
+/// <param name="Status">The server's own text, for example "pulling manifest" or "verifying sha256 digest".</param>
+/// <param name="Total">The layer's size in bytes; null when the server sent none.</param>
+/// <param name="Completed">Bytes of the layer downloaded; null when the server sent none, which Ollama also does at 0.</param>
+/// <param name="Digest">Which layer this is; null for steps that aren't about a layer.</param>
+public sealed record LlmPullProgress(string Status, long? Total = null, long? Completed = null, string? Digest = null)
+{
+    /// <summary>The status of the last step of a finished download.</summary>
+    public const string Success = "success";
+}
+
 public static class LlmChatClientExtensions
 {
     /// <summary>Streams and returns the aggregated answer, calling <paramref name="onText"/> for each text delta.</summary>

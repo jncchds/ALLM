@@ -15,7 +15,7 @@ namespace Allm.Http;
 /// to the recorder, failures included (LLM-025). User cancellation is never retried or reported
 /// as an error (LLM-018).
 /// </summary>
-public sealed class LlmClient : ILlmChatClient, ILlmEmbeddingClient, ILlmModelLister, ILlmTranscriptionClient, ILlmModelUnloader
+public sealed class LlmClient : ILlmChatClient, ILlmEmbeddingClient, ILlmModelLister, ILlmTranscriptionClient, ILlmModelUnloader, ILlmModelPuller
 {
     private readonly AllmClientOptions _options;
 
@@ -172,6 +172,11 @@ public sealed class LlmClient : ILlmChatClient, ILlmEmbeddingClient, ILlmModelLi
     {
         var en = s.Enumerator;
         s.Enumerator = null;
+        await DisposeQuietly(en).ConfigureAwait(false);
+    }
+
+    private static async Task DisposeQuietly(IAsyncDisposable? en)
+    {
         if (en is null) return;
         try { await en.DisposeAsync().ConfigureAwait(false); }
         catch (Exception) { /* the stream is already failed or finished */ }
@@ -285,6 +290,86 @@ public sealed class LlmClient : ILlmChatClient, ILlmEmbeddingClient, ILlmModelLi
         finally
         {
             await call.RecordAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Downloads a model to the server, with progress. <see cref="LlmEndpoint.Timeout"/> limits the wait for the
+    /// first line and <see cref="LlmEndpoint.IdleTimeout"/> the gap between lines, never the whole download.
+    /// After a line without byte counts ("verifying sha256 digest") the longer of the two applies, because the
+    /// server works in silence then. Retried only until the first line.
+    /// </summary>
+    public async IAsyncEnumerable<LlmPullProgress> PullAsync(string? model = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var call = new CallState(this, LlmOperation.Pull, null, model ?? Endpoint.Model, false);
+        var s = new PullState();
+        try
+        {
+            while (await NextPullAsync(s, model, call, cancellationToken).ConfigureAwait(false) is { } progress)
+                yield return progress;
+        }
+        finally
+        {
+            await DisposeQuietly(s.Enumerator).ConfigureAwait(false);
+            s.Cts?.Dispose();
+            if (call.Status == LlmCallStatus.Ok && !s.Succeeded) call.Status = LlmCallStatus.Cancelled; // consumer stopped early
+            await call.RecordAsync().ConfigureAwait(false);
+        }
+    }
+
+    private sealed class PullState
+    {
+        public IAsyncEnumerator<LlmPullProgress>? Enumerator;
+        public CancellationTokenSource? Cts;
+        public TimeSpan Wait;
+        public bool Started;
+        public bool Succeeded;
+        public int BusyRetries;
+        public int RateRetries;
+    }
+
+    /// <summary>The next progress line, or null after the download succeeded.</summary>
+    private async Task<LlmPullProgress?> NextPullAsync(PullState s, string? requested, CallState call, CancellationToken userCt)
+    {
+        if (s.Succeeded) return null;
+        while (true)
+        {
+            try
+            {
+                if (s.Enumerator is null)
+                {
+                    var model = call.Model = RequireModel(requested, "pull");
+                    if (Provider is not IModelPullingProvider pulling) throw ProviderSupport.NotSupported(Provider.Name, "model downloads");
+                    call.Attempts++;
+                    s.Cts?.Dispose();
+                    s.Cts = CancellationTokenSource.CreateLinkedTokenSource(userCt);
+                    s.Wait = Endpoint.EffectiveTimeout;
+                    s.Enumerator = pulling.PullAsync(model, s.Cts.Token).GetAsyncEnumerator(s.Cts.Token);
+                }
+                s.Cts!.CancelAfter(s.Wait);
+                if (!await s.Enumerator.MoveNextAsync().ConfigureAwait(false))
+                    throw new LlmException(LlmErrorKind.BadResponse, $"{Endpoint}: the download ended before the server reported success.");
+                s.Cts.CancelAfter(Timeout.InfiniteTimeSpan); // the caller's own work between lines doesn't count
+                var progress = s.Enumerator.Current;
+                s.Started = true;
+                s.Succeeded = progress.Status == LlmPullProgress.Success;
+                s.Wait = progress.Total is null && Endpoint.EffectiveTimeout > Endpoint.EffectiveIdleTimeout ? Endpoint.EffectiveTimeout : Endpoint.EffectiveIdleTimeout;
+                return progress;
+            }
+            catch (Exception e)
+            {
+                var en = s.Enumerator;
+                s.Enumerator = null;
+                await DisposeQuietly(en).ConfigureAwait(false);
+                // Cancelling closes the connection, which can surface as an IOException first.
+                if (userCt.IsCancellationRequested) throw call.Fail(e as OperationCanceledException ?? new OperationCanceledException(userCt), userCt);
+                var le = s.Cts is { IsCancellationRequested: true }
+                    ? new LlmException(LlmErrorKind.Timeout, $"{Endpoint}: no progress for {s.Wait.TotalSeconds:0.#} s. The download stalled.", e)
+                    : MapException(e, null, userCt, s.Wait, streaming: true);
+                if (s.Started || RetryDelay(le, ref s.BusyRetries, ref s.RateRetries) is not { } delay) throw call.Fail(le, userCt);
+                try { await _options.Delay(delay, userCt).ConfigureAwait(false); }
+                catch (OperationCanceledException c) { throw call.Fail(c, userCt); }
+            }
         }
     }
 

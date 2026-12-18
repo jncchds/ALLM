@@ -6,7 +6,7 @@ namespace Allm.Testing;
 /// <summary>Which wire format a request used. Chosen from the path.</summary>
 public enum FakeDialect { OpenAi, Ollama, Gemini, Anthropic }
 
-public enum FakeOperation { Chat, Embeddings, Models, Transcription, Other }
+public enum FakeOperation { Chat, Embeddings, Models, Transcription, Other, Pull }
 
 /// <summary>Provider behaviours the fake can reproduce. Several can be combined.</summary>
 [Flags]
@@ -101,6 +101,15 @@ public sealed record FakeReply
     public IReadOnlyList<string>? Models { get; init; }
     public string? Transcript { get; init; }
 
+    /// <summary>Model download (Ollama <c>/api/pull</c>): the progress lines. Null means a short, ordinary download.</summary>
+    public IReadOnlyList<LlmPullProgress>? PullSteps { get; init; }
+
+    /// <summary>Model download: an <c>{"error":...}</c> line after <see cref="PullSteps"/>, in the 200 stream, instead of "success".</summary>
+    public string? PullError { get; init; }
+
+    /// <summary>Model download: the stream ends after <see cref="PullSteps"/> without "success".</summary>
+    public bool PullCutOff { get; init; }
+
     /// <summary>Wait before the response headers (slow server).</summary>
     public TimeSpan HeaderDelay { get; init; }
 
@@ -126,6 +135,16 @@ public sealed record FakeReply
     public static FakeReply Fail(FakeErrorKind kind, TimeSpan? retryAfter = null) => new() { Error = kind, RetryAfter = retryAfter };
     public static FakeReply Reject(LlmParam param) => new() { Error = FakeErrorKind.ParamRejected, RejectedParam = param };
     public static FakeReply Raw(int status, string body) => new() { RawStatus = status, RawBody = body };
+
+    /// <summary>A model download that reports <paramref name="steps"/> and then "success". Without steps: a short, ordinary download.</summary>
+    public static FakeReply Pull(params LlmPullProgress[] steps) => new() { PullSteps = steps.Length > 0 ? steps : null };
+
+    /// <summary>A model download that reports <paramref name="steps"/> and then Ollama's <paramref name="error"/>, with HTTP 200.</summary>
+    public static FakeReply PullFails(string error, params LlmPullProgress[] steps) => new() { PullSteps = steps, PullError = error };
+
+    /// <summary>A model download whose stream ends after <paramref name="steps"/> without "success".</summary>
+    public static FakeReply PullEndsEarly(params LlmPullProgress[] steps) => new() { PullSteps = steps, PullCutOff = true };
+
     public static FakeReply Vectors(params float[][] vectors) => new() { Embeddings = vectors };
 }
 

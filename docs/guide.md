@@ -35,6 +35,18 @@ Show users your own text. `ProviderMessage` is capped and fit for logs; `ErrorBo
 
 Check `IsTruncated` first (LLM-006). Then `JsonExtract.Find`, `LenientJson` for parsing, and your own validation: a schema is a request, not a promise (LLM-013). `PartialJson.SalvageArray` keeps the finished elements of a cut array; `SalvageArrayJson` returns them as JSON text. `ValidateAndRetry` sends the reason for a rejection back to the model. Count answers you couldn't parse; never treat them as "nothing found" (LLM-014).
 
+## Downloading a model (Ollama)
+
+```csharp
+await foreach (var p in client.PullAsync("qwen3:8b", ct))
+    Show(p.Status, p.Completed, p.Total); // bytes of the current layer; null when Ollama sends none
+```
+
+- The loop ends normally only when the download succeeded. An unknown model is `NotFound`; other failures Ollama reports are `BadResponse`, with its words in `ProviderMessage`.
+- `Timeout` limits the wait for the first line and `IdleTimeout` the gap between lines, not the download. While Ollama verifies a big model it says nothing; the longer of the two applies then, so don't set both short.
+- Cancelling stops the download. Pulling again resumes it.
+- Other providers throw `NotSupported`.
+
 ## Recording and privacy
 
 Implement `ILlmCallRecorder` and write to your own table. Records hold the model, duration, status, tokens and notes. Prompts and answers are in them only with `RecordBodies = true`, and images and keys never are. If you store bodies, delete them after a while (LLM-024).
@@ -57,4 +69,4 @@ A hit means "look here", not "this is a bug".
 
 ## Testing your own client
 
-`FakeLlmServer` is an `HttpMessageHandler` (or a local listener) that speaks all four wire formats. Pass it as `AllmClientOptions.Handler`. `Quirks.All` with `Conformance.CheckAsync` runs every catalogued quirk against your client.
+`FakeLlmServer` is an `HttpMessageHandler` (or a local listener) that speaks all four wire formats. Pass it as `AllmClientOptions.Handler`. `Quirks.All` with `Conformance.CheckAsync` runs every catalogued quirk against your client. `FakeReply.Pull`, `PullFails` and `PullEndsEarly` script model downloads.

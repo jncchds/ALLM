@@ -14,7 +14,7 @@ namespace Allm.Testing;
 /// <para>
 /// It answers in the dialect of the request path: OpenAI-shaped (<c>/chat/completions</c>,
 /// <c>/embeddings</c>, <c>/models</c>, <c>/audio/transcriptions</c>), Ollama (<c>/api/chat</c>,
-/// <c>/api/embed</c>, <c>/api/tags</c>), Gemini (<c>models/{m}:generateContent</c> and friends) and
+/// <c>/api/embed</c>, <c>/api/tags</c>, <c>/api/pull</c>), Gemini (<c>models/{m}:generateContent</c> and friends) and
 /// Anthropic (<c>/v1/messages</c>, <c>/v1/models</c>). Replies come from <see cref="Enqueue"/>
 /// (first in, first out), then <see cref="Responder"/>, then <see cref="Default"/>. Rules added
 /// with <see cref="RejectParam"/> or <see cref="When"/> run first and model a server's lasting
@@ -180,7 +180,7 @@ public sealed class FakeLlmServer : HttpMessageHandler
         var stream = dialect switch
         {
             FakeDialect.Gemini => path.Contains(":streamGenerateContent", StringComparison.Ordinal),
-            FakeDialect.Ollama => op == FakeOperation.Chat && json?["stream"]?.GetValue<bool>() != false,
+            FakeDialect.Ollama => op is FakeOperation.Chat or FakeOperation.Pull && json?["stream"]?.GetValue<bool>() != false,
             _ => json?["stream"] is JsonValue s && s.TryGetValue<bool>(out var b) && b,
         };
         return new FakeRequest
@@ -202,7 +202,7 @@ public sealed class FakeLlmServer : HttpMessageHandler
     {
         if (path.Contains("/api/chat", StringComparison.Ordinal) || path.Contains("/api/embed", StringComparison.Ordinal)
             || path.Contains("/api/tags", StringComparison.Ordinal) || path.Contains("/api/generate", StringComparison.Ordinal)
-            || path.Contains("/api/show", StringComparison.Ordinal) || path.Contains("/api/version", StringComparison.Ordinal))
+            || path.Contains("/api/show", StringComparison.Ordinal) || path.Contains("/api/pull", StringComparison.Ordinal) || path.Contains("/api/version", StringComparison.Ordinal))
             return FakeDialect.Ollama;
         if (path.Contains("/openai/", StringComparison.Ordinal)) return FakeDialect.OpenAi;
         if (path.Contains(":generateContent", StringComparison.Ordinal) || path.Contains(":streamGenerateContent", StringComparison.Ordinal)
@@ -218,7 +218,8 @@ public sealed class FakeLlmServer : HttpMessageHandler
     {
         FakeDialect.Ollama => path.Contains("/api/chat", StringComparison.Ordinal) ? FakeOperation.Chat
             : path.Contains("/api/embed", StringComparison.Ordinal) ? FakeOperation.Embeddings
-            : path.Contains("/api/tags", StringComparison.Ordinal) ? FakeOperation.Models : FakeOperation.Other,
+            : path.Contains("/api/tags", StringComparison.Ordinal) ? FakeOperation.Models
+            : path.Contains("/api/pull", StringComparison.Ordinal) ? FakeOperation.Pull : FakeOperation.Other,
         FakeDialect.Gemini => path.Contains("GenerateContent", StringComparison.OrdinalIgnoreCase) ? FakeOperation.Chat
             : path.Contains("mbedContent", StringComparison.Ordinal) ? FakeOperation.Embeddings
             : FakeOperation.Models,

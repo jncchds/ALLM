@@ -15,7 +15,7 @@ namespace Allm.Ollama;
 /// are classified before it sees them. Thinking goes in <c>think</c>: a level for gpt-oss, a
 /// switch for other models. For Ollama's OpenAI layer (<c>/v1</c>) use the OpenAiCompatible kind.
 /// </summary>
-public sealed class OllamaProvider : ILlmProvider, IModelUnloadingProvider
+public sealed class OllamaProvider : ILlmProvider, IModelUnloadingProvider, IModelPullingProvider
 {
     public static readonly Uri DefaultUrl = new("http://localhost:11434/");
 
@@ -48,6 +48,52 @@ public sealed class OllamaProvider : ILlmProvider, IModelUnloadingProvider
     {
         using var content = new StringContent(JsonSerializer.Serialize(new { model, keep_alive = 0 }), System.Text.Encoding.UTF8, "application/json");
         using var resp = await _http.PostAsync("api/generate", content, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Downloads a model through <c>/api/pull</c>. Read here rather than by OllamaSharp, because Ollama reports a
+    /// failure as an <c>{"error":...}</c> line inside a 200 stream and its words must reach the caller (LLM-007).
+    /// </summary>
+    public async IAsyncEnumerable<LlmPullProgress> PullAsync(string model, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, "api/pull")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new { model, stream = true }), System.Text.Encoding.UTF8, "application/json"),
+        };
+        using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        await using var body = await resp.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        await foreach (var line in StreamReaders.ReadLines(body, cancellationToken).ConfigureAwait(false))
+        {
+            if (ErrorClassifier.FromErrorIn200(line, Name) is { } error) throw PullError(error);
+            if (ReadProgress(line) is not { } progress) continue;
+            yield return progress;
+            if (progress.Status == LlmPullProgress.Success) yield break;
+        }
+        throw new LlmException(LlmErrorKind.BadResponse, $"{Endpoint}: the download ended before Ollama reported success.") { HttpStatus = 200 };
+    }
+
+    private static LlmPullProgress? ReadProgress(string line)
+    {
+        using var doc = JsonDocument.Parse(line);
+        var o = doc.RootElement;
+        if (o.ValueKind != JsonValueKind.Object) return null;
+        string? Text(string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        long? Bytes(string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : null;
+        return new LlmPullProgress(Text("status") ?? "", Bytes("total"), Bytes("completed"), Text("digest"));
+    }
+
+    /// <summary>An unknown model is only told apart by Ollama's words: "pull model manifest: file does not exist".</summary>
+    private static LlmException PullError(LlmException e)
+    {
+        var words = e.ProviderMessage ?? "";
+        var unknown = words.StartsWith("pull model manifest", StringComparison.OrdinalIgnoreCase)
+            && (words.Contains("file does not exist", StringComparison.OrdinalIgnoreCase)
+                || words.Contains("not found", StringComparison.OrdinalIgnoreCase)
+                || words.Contains("manifest: 404", StringComparison.OrdinalIgnoreCase));
+        return !unknown ? e : new LlmException(LlmErrorKind.NotFound, e.Message, e)
+        {
+            HttpStatus = e.HttpStatus, ProviderMessage = e.ProviderMessage, ProviderCode = e.ProviderCode, ErrorBody = e.ErrorBody,
+        };
     }
 
     public LlmEndpoint Endpoint { get; }

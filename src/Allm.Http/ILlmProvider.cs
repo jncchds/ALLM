@@ -38,6 +38,13 @@ public interface IModelUnloadingProvider
     Task UnloadAsync(string model, CancellationToken cancellationToken);
 }
 
+/// <summary>A provider that can download a model to its server (Ollama).</summary>
+public interface IModelPullingProvider
+{
+    /// <summary>Yields progress as it comes; the last item must have the status <see cref="LlmPullProgress.Success"/>. Throw when the download fails.</summary>
+    IAsyncEnumerable<LlmPullProgress> PullAsync(string model, CancellationToken cancellationToken);
+}
+
 /// <summary>Helpers for providers.</summary>
 public static class ProviderSupport
 {

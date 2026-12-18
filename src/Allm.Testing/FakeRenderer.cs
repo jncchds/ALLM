@@ -23,6 +23,10 @@ internal static class FakeRenderer
                 HttpHelpers.Json(200, ErrorIn200Body(req, reply), reply.Headers),
             FakeOperation.Chat when req.Stream => Stream(req, reply, ct),
             FakeOperation.Chat => HttpHelpers.Json(200, Complete(req, reply).ToJsonString(), reply.Headers),
+            FakeOperation.Pull when req.Stream => Send(PullLines(reply), "application/x-ndjson", reply),
+            FakeOperation.Pull => reply.PullError is { } error
+                ? HttpHelpers.Json(500, new JsonObject { ["error"] = error }.ToJsonString(), reply.Headers)
+                : HttpHelpers.Json(200, "{\"status\":\"success\"}", reply.Headers),
             _ => HttpHelpers.Json(404, "{\"error\":\"not found\"}"),
         };
     }
@@ -280,6 +284,11 @@ internal static class FakeRenderer
             FakeDialect.Anthropic => (AnthropicStream(req, reply), "text/event-stream"),
             _ => (OpenAiStream(req, reply), "text/event-stream"),
         };
+        return Send(events, contentType, reply);
+    }
+
+    private static HttpResponseMessage Send(List<string> events, string contentType, FakeReply reply)
+    {
         var stream = new ProducerStream();
         _ = Task.Run(async () =>
         {
@@ -314,6 +323,33 @@ internal static class FakeRenderer
         var resp = HttpHelpers.Streaming(stream, contentType);
         HttpHelpers.AddHeaders(resp, reply.Headers);
         return resp;
+    }
+
+    // ---------- model download ----------
+
+    private static readonly LlmPullProgress[] OrdinaryPull =
+    [
+        new("pulling manifest"),
+        new("pulling 0123456789ab", 1000, null, "sha256:0123456789ab"),
+        new("pulling 0123456789ab", 1000, 400, "sha256:0123456789ab"),
+        new("pulling 0123456789ab", 1000, 1000, "sha256:0123456789ab"),
+        new("verifying sha256 digest"),
+        new("writing manifest"),
+    ];
+
+    private static List<string> PullLines(FakeReply reply)
+    {
+        var lines = (reply.PullSteps ?? OrdinaryPull).Select(p =>
+        {
+            var o = new JsonObject { ["status"] = p.Status };
+            if (p.Digest is { } d) o["digest"] = d;
+            if (p.Total is { } t) o["total"] = t;
+            if (p.Completed is { } c) o["completed"] = c;
+            return o;
+        }).ToList();
+        if (reply.PullError is { } error) lines.Add(new JsonObject { ["error"] = error });
+        else if (!reply.PullCutOff) lines.Add(new JsonObject { ["status"] = LlmPullProgress.Success });
+        return lines.Select(o => o.ToJsonString() + "\n").ToList();
     }
 
     private static string Sse(JsonNode data, string? evt = null) =>

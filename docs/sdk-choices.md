@@ -6,7 +6,7 @@ An official or established SDK is used wherever it covers what the projects need
 |---|---|---|
 | OpenAI | `OpenAI` SDK | Covers everything used: chat, streaming, tools, images, schemas, embeddings, transcription, models |
 | OpenAI-compatible, OpenRouter, Gemini's OpenAI layer | raw HTTP | These servers send what the SDK drops or rejects: `reasoning_content` and `reasoning`, an error object in a 200, `tool_calls: []` beside text, tool calls as text. They also need body fields the SDK has no place for (OpenRouter `models` and `reasoning`) |
-| Ollama | `OllamaSharp` | Covers chat, thinking, tools, images, schemas, embeddings, models. Unloading a model is one raw call |
+| Ollama | `OllamaSharp` | Covers chat, thinking, tools, images, schemas, embeddings, models. Unloading a model is one raw call. Downloading one is raw too: Ollama reports a failed download inside a 200 stream, and its own words must reach the caller |
 | Gemini | `Google.GenAI` | Covers chat, streaming, thinking budgets, thought signatures, tools, images, JSON schemas, embeddings, models |
 | Anthropic | `Anthropic` SDK | Covers chat, streaming, thinking, effort, tools, images, schemas, models. The request body is built as JSON and handed to the SDK, so schemas pass unchanged and `ExtraBody` can add any field |
 | Z-Image, Unsloth Studio, OpenAI-style images | raw HTTP | The first two have no SDK; the third is one call |

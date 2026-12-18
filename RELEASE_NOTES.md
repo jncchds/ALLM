@@ -12,6 +12,8 @@
 - feat: `PartialJson.SalvageArrayJson` returns the salvaged array as JSON text
 - feat: `LenientJson.Text` and `LenientJson.Int` read a field however the model wrote it: lists as text, "Chapter 3" as 3
 - feat: `LlmModelInfo.SizeBytes`, filled for Ollama
+- feat: `PullAsync` (`ILlmModelPuller`) downloads a model on Ollama and reports its progress
+- feat: `FakeLlmServer` answers Ollama's `/api/pull`: `FakeReply.Pull`, `PullFails` and `PullEndsEarly`
 
 ## v0.1.0 — 2026-12-12
 

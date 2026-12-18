@@ -1,6 +1,6 @@
 namespace Allm;
 
-public enum LlmOperation { Chat, Stream, Embed, Transcribe, ListModels, GenerateImage, Unload }
+public enum LlmOperation { Chat, Stream, Embed, Transcribe, ListModels, GenerateImage, Unload, Pull }
 
 public enum LlmCallStatus { Ok, Failed, Cancelled }
 
