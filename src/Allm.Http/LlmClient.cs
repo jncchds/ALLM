@@ -147,7 +147,8 @@ public sealed class LlmClient : ILlmChatClient, ILlmEmbeddingClient, ILlmModelLi
             catch (Exception e)
             {
                 await DisposeQuietly(s).ConfigureAwait(false);
-                if (e is OperationCanceledException && userCt.IsCancellationRequested) throw call.Fail(e, userCt);
+                // Cancelling closes the connection, which can surface as an IOException first.
+                if (userCt.IsCancellationRequested) throw call.Fail(e as OperationCanceledException ?? new OperationCanceledException(userCt), userCt);
                 var le = MapException(e, s.Cts, userCt, Endpoint.EffectiveIdleTimeout, streaming: true);
                 if (s.Yielded == 0)
                 {

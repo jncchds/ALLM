@@ -346,6 +346,18 @@ public sealed record LlmStreamChunk
     public string? TextDelta { get; init; }
     public string? ReasoningDelta { get; init; }
 
+    /// <summary>
+    /// Set on a chunk of its own, without deltas, as soon as the provider says the model has finished: after the
+    /// last delta and before <see cref="Completed"/>, which may still wait for usage. The same value as
+    /// <see cref="LlmResponse.FinishReason"/>; <see cref="LlmFinishReason.Unknown"/> means finished for a reason
+    /// Allm doesn't know, null means this chunk says nothing about it. Should a server go on writing after its
+    /// finish reason, more deltas follow, and another finish chunk if it names a reason again.
+    /// </summary>
+    public LlmFinishReason? FinishReason { get; init; }
+
+    /// <summary>The provider's own word for <see cref="FinishReason"/>, on the same chunk. Null when it gave none.</summary>
+    public string? RawFinishReason { get; init; }
+
     /// <summary>The whole answer, aggregated, on the final chunk only.</summary>
     public LlmResponse? Completed { get; init; }
 }

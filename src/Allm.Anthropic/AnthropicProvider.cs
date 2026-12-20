@@ -258,6 +258,7 @@ public sealed partial class AnthropicProvider : ILlmProvider
         while (true)
         {
             string text = "", reasoning = "";
+            var finished = false;
             try
             {
                 bool has;
@@ -297,6 +298,7 @@ public sealed partial class AnthropicProvider : ILlmProvider
                 else if (ev.TryPickDelta(out var md))
                 {
                     b.RawFinish = md.Delta.StopReason?.Raw();
+                    finished = b.RawFinish is not null;
                     b.Usage = Usage(md.Usage.InputTokens ?? input, md.Usage.CacheCreationInputTokens ?? cacheWrite, md.Usage.CacheReadInputTokens ?? cacheRead, md.Usage.OutputTokens);
                 }
                 else if (ev.TryPickStop(out _)) stopped = true;
@@ -307,6 +309,8 @@ public sealed partial class AnthropicProvider : ILlmProvider
             }
             if (text.Length > 0 || reasoning.Length > 0)
                 yield return new LlmStreamChunk { TextDelta = text.Length > 0 ? text : null, ReasoningDelta = reasoning.Length > 0 ? reasoning : null };
+            if (finished)
+                foreach (var last in b.FinishKnown()) yield return last;
         }
         if (!stopped) throw new LlmException(LlmErrorKind.BadResponse, $"{Endpoint}: the stream ended before message_stop.");
         if (b.FlushTail() is { } tail) yield return tail;

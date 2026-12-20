@@ -15,6 +15,7 @@ public sealed class ResponseBuilder(LlmRequest request)
     private readonly SortedDictionary<int, ToolCallParts> _calls = [];
     private readonly ThinkSplitter _splitter = new();
     private readonly List<LlmReasoningBlock> _blocks = [];
+    private bool _finishShown;
 
     public List<string> Notes { get; } = [];
     public string? RawFinish { get; set; }
@@ -43,6 +44,7 @@ public sealed class ResponseBuilder(LlmRequest request)
     public (string Text, string Reasoning) AddTextSplit(string? delta)
     {
         if (string.IsNullOrEmpty(delta)) return ("", "");
+        _finishShown = false;
         _text.Append(delta);
         return _splitter.Push(delta);
     }
@@ -58,9 +60,28 @@ public sealed class ResponseBuilder(LlmRequest request)
             : new LlmStreamChunk { TextDelta = text.Length > 0 ? text : null, ReasoningDelta = reasoning.Length > 0 ? reasoning : null };
     }
 
+    /// <summary>
+    /// Call when the provider's finish reason has arrived and <see cref="RawFinish"/> or <see cref="Finish"/> is
+    /// set, after yielding that event's deltas. Gives the held back tail, so the text shown is complete, and then
+    /// the chunk with <see cref="LlmStreamChunk.FinishReason"/>. Nothing when the reason is only repeated.
+    /// </summary>
+    public IEnumerable<LlmStreamChunk> FinishKnown()
+    {
+        if (_finishShown) yield break;
+        _finishShown = true;
+        if (FlushTail() is { } tail) yield return tail;
+        // Build decides the reason (tool calls, also those written as text), so this chunk and the final one agree.
+        var notes = Notes.Count;
+        var finish = Build().FinishReason;
+        Notes.RemoveRange(notes, Notes.Count - notes);
+        yield return new LlmStreamChunk { FinishReason = finish, RawFinishReason = RawFinish };
+    }
+
     public void AddReasoning(string? delta)
     {
-        if (!string.IsNullOrEmpty(delta)) _reasoning.Append(delta);
+        if (string.IsNullOrEmpty(delta)) return;
+        _finishShown = false;
+        _reasoning.Append(delta);
     }
 
     public void AddReasoningBlock(LlmReasoningBlock block) => _blocks.Add(block);
@@ -68,6 +89,7 @@ public sealed class ResponseBuilder(LlmRequest request)
     /// <summary>Adds (part of) a tool call. Parts with the same index are joined (streamed arguments).</summary>
     public void AddToolCall(int index, string? id, string? name, string? argumentsDelta, string? signature = null)
     {
+        _finishShown = false;
         if (!_calls.TryGetValue(index, out var c)) _calls[index] = c = new ToolCallParts();
         if (!string.IsNullOrEmpty(id)) c.Id = id;
         if (!string.IsNullOrEmpty(name)) c.Name = name;

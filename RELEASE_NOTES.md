@@ -1,5 +1,11 @@
 # Release Notes
 
+## v0.1.2 — 2026-12-20
+
+- feat: streams tell that the model has finished as soon as the provider says so, before usage arrives: `LlmStreamChunk.FinishReason` and `RawFinishReason` on a chunk of their own, for every provider
+- feat: `ResponseBuilder.FinishKnown` gives that chunk to your own `ILlmProvider`
+- fix: cancelling during a stream always throws `OperationCanceledException`, also when the closed connection fails first; it could come out as `Unreachable` (fixes LLM-018)
+
 ## v0.1.1 — 2026-12-18
 
 - fix: a spent quota blocks only the API key that spent it, not every user of the same endpoint (fixes LLM-005)

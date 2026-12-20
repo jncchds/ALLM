@@ -35,6 +35,10 @@ Show users your own text. `ProviderMessage` is capped and fit for logs; `ErrorBo
 
 Check `IsTruncated` first (LLM-006). Then `JsonExtract.Find`, `LenientJson` for parsing, and your own validation: a schema is a request, not a promise (LLM-013). `PartialJson.SalvageArray` keeps the finished elements of a cut array; `SalvageArrayJson` returns them as JSON text. `ValidateAndRetry` sends the reason for a rejection back to the model. Count answers you couldn't parse; never treat them as "nothing found" (LLM-014).
 
+## Streaming
+
+`LlmStreamChunk.FinishReason` arrives on a chunk of its own after the last delta, when the model has finished; `Completed` follows with usage, sometimes noticeably later. If the user stops in between, the text is already complete, so count it as completed and not as stopped. Cancelling still throws `OperationCanceledException` and the call is recorded as cancelled, without usage.
+
 ## Downloading a model (Ollama)
 
 ```csharp

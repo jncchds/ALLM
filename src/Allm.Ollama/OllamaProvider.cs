@@ -254,6 +254,8 @@ public sealed class OllamaProvider : ILlmProvider, IModelUnloadingProvider, IMod
             }
             if (stream && (text.Length > 0 || inline.Length > 0))
                 yield return new LlmStreamChunk { TextDelta = text.Length > 0 ? text : null, ReasoningDelta = inline.Length > 0 ? inline : null };
+            if (stream && finished)
+                foreach (var last in b.FinishKnown()) yield return last;
         }
         if (!any) throw new LlmException(LlmErrorKind.BadResponse, $"{Endpoint}: the answer was empty.");
         if (!finished) throw new LlmException(LlmErrorKind.BadResponse, $"{Endpoint}: the stream ended before done.");

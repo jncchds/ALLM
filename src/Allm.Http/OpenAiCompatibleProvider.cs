@@ -265,13 +265,14 @@ public sealed class OpenAiCompatibleProvider : ILlmProvider
             foreach (var choice in choices.EnumerateArray())
             {
                 sawChoice = true;
-                if (Str(choice, "finish_reason") is { } f) b.RawFinish = f;
-                if (!choice.TryGetProperty("delta", out var delta) || delta.ValueKind != JsonValueKind.Object) continue;
+                var finish = Str(choice, "finish_reason");
+                if (!string.IsNullOrEmpty(finish)) b.RawFinish = finish;
+                choice.TryGetProperty("delta", out var delta); // may be missing or null beside a finish reason
 
                 var (text, inlineReasoning) = b.AddTextSplit(ContentText(delta));
                 var reasoning = ReasoningOf(delta);
                 b.AddReasoning(reasoning);
-                if (delta.TryGetProperty("tool_calls", out var calls) && calls.ValueKind == JsonValueKind.Array)
+                if (delta.ValueKind == JsonValueKind.Object && delta.TryGetProperty("tool_calls", out var calls) && calls.ValueKind == JsonValueKind.Array)
                     foreach (var c in calls.EnumerateArray())
                     {
                         c.TryGetProperty("function", out var fn);
@@ -281,6 +282,8 @@ public sealed class OpenAiCompatibleProvider : ILlmProvider
                 var r = (reasoning ?? "") + inlineReasoning;
                 if (text.Length > 0 || r.Length > 0)
                     yield return new LlmStreamChunk { TextDelta = text.Length > 0 ? text : null, ReasoningDelta = r.Length > 0 ? r : null };
+                if (!string.IsNullOrEmpty(finish))
+                    foreach (var last in b.FinishKnown()) yield return last;
             }
         }
         if (!sawChoice)
@@ -386,7 +389,7 @@ public sealed class OpenAiCompatibleProvider : ILlmProvider
 
     private static string? ContentText(JsonElement message)
     {
-        if (!message.TryGetProperty("content", out var c)) return null;
+        if (message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("content", out var c)) return null;
         return c.ValueKind switch
         {
             JsonValueKind.String => c.GetString(),

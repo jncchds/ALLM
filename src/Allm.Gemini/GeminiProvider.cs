@@ -221,12 +221,14 @@ public sealed partial class GeminiProvider : ILlmProvider
         while (true)
         {
             string text, reasoning;
+            bool finished;
             try
             {
                 bool has;
                 using (CallToken.Use(cancellationToken)) has = await e.MoveNextAsync().ConfigureAwait(false);
                 if (!has) break;
                 Read(e.Current, b, out text, out reasoning);
+                finished = e.Current.Candidates is [{ FinishReason: not null }, ..];
             }
             catch (Exception ex) when (Map(ex) is { } le)
             {
@@ -234,6 +236,8 @@ public sealed partial class GeminiProvider : ILlmProvider
             }
             if (text.Length > 0 || reasoning.Length > 0)
                 yield return new LlmStreamChunk { TextDelta = text.Length > 0 ? text : null, ReasoningDelta = reasoning.Length > 0 ? reasoning : null };
+            if (finished)
+                foreach (var last in b.FinishKnown()) yield return last;
         }
         if (b.RawFinish is null) throw new LlmException(LlmErrorKind.BadResponse, $"{Endpoint}: the stream ended before a finish reason.");
         if (b.FlushTail() is { } tail) yield return tail;
