@@ -296,6 +296,114 @@ public class StreamingJsonFieldTests
             output += f.Push(d);
         Assert.Equal("Hello\n world é", output);
         Assert.True(f.Done);
+        Assert.True(f.IsJson);
+        Assert.Equal(output, f.Value);
+    }
+
+    private static StreamingJsonField Read(string raw, int chunk, bool plain = false)
+    {
+        var f = new StreamingJsonField("reply") { PassPlainText = plain };
+        var output = "";
+        for (var i = 0; i < raw.Length; i += chunk) output += f.Push(raw.Substring(i, Math.Min(chunk, raw.Length - i)));
+        Assert.Equal(output, f.Value);
+        return f;
+    }
+
+    /// <summary>Each answer in chunks of 1, 3 and whole.</summary>
+    private static TheoryData<int, string, string> Chunked(params (string Raw, string Expected)[] cases)
+    {
+        var data = new TheoryData<int, string, string>();
+        foreach (var (raw, expected) in cases)
+            foreach (var chunk in new[] { 1, 3, 10_000 }) data.Add(chunk, raw, expected);
+        return data;
+    }
+
+    public static TheoryData<int, string, string> Json => Chunked(
+        ("""{"reply": "Hi \"you\"\nline2 \u00e9 \\ \/", "mood": "calm"}""", "Hi \"you\"\nline2 é \\ /"),
+        ("""{"x":{"reply":"no"},"reply":"a"}""", "a"),
+        ("""{"x":[{"reply":"no"},["]}\""]],"reply":"a"}""", "a"),
+        ("""{"x":"the \"reply\": \"no\"","reply":"a"}""", "a"),
+        ("""{"x":"reply","y":1,"z":null,"reply":"a"}""", "a"),
+        ("""{"re\u0070ly" : "a"}""", "a"),
+        ("""{"reply":"a","reply":"b"}""", "a"),
+        ("""{"x":"no comma" "reply":"a"}""", "a"),
+        ("""{{"reply":"a"}}""", "a"),
+        ("```json\n{\"reply\":\"a\"}\n```", "a"),
+        ("\n``` json\n\n{\"reply\":\"a\"}\n```", "a"),
+        ("```\n{\"reply\":\"a\"}\n```", "a"),
+        ("```json {\"reply\":\"a\"}```", "a"),
+        ("""{"reply":""}""", ""),
+        ("""{"reply":null,"x":"reply"}""", ""),
+        ("""{"reply":{"reply":"no"}}""", ""));
+
+    [Theory]
+    [MemberData(nameof(Json))]
+    public void Reads_only_the_top_level_field(int chunk, string raw, string expected)
+    {
+        foreach (var plain in new[] { false, true })
+        {
+            var f = Read(raw, chunk, plain);
+            Assert.Equal((expected, true, true), (f.Value, f.Done, f.IsJson));
+        }
+    }
+
+    public static TheoryData<int, string, string> Broken => Chunked(
+        ("""{"reply":"half a thou""", "half a thou"),
+        ("""{"reply":"cut \u00e""", "cut "),
+        ("""{"reply":"cut \""", "cut "),
+        ("""{"mood":"x"}""", ""),
+        ("""{"x":{"reply":"no"}}""", ""));
+
+    [Theory]
+    [MemberData(nameof(Broken))]
+    public void Cut_or_missing_value_is_not_done(int chunk, string raw, string expected)
+    {
+        var f = Read(raw, chunk, plain: true);
+        Assert.Equal((expected, false, true), (f.Value, f.Done, f.IsJson));
+    }
+
+    public static TheoryData<int, string, string> BadEscapes => Chunked(
+        ("""{"reply":"a \uZZZZ b"}""", "a \uFFFDZZZZ b"),
+        ("""{"reply":"a \u12","x":"y"}""", "a \uFFFD"),
+        ("""{"reply":"a \u12\n b"}""", "a \uFFFD\n b"),
+        ("""{"x":"\u-001","reply":"a"}""", "a"));
+
+    [Theory]
+    [MemberData(nameof(BadEscapes))]
+    public void Malformed_unicode_escape_does_not_throw(int chunk, string raw, string expected)
+    {
+        var f = Read(raw, chunk);
+        Assert.Equal((expected, true), (f.Value, f.Done));
+    }
+
+    public static TheoryData<int, string> Plain
+    {
+        get
+        {
+            var data = new TheoryData<int, string>();
+            foreach (var raw in new[] { "just text", "\n  text with {\"reply\":\"x\"} in it", "`code` first", "``two`` ticks", "``` ticks``` inline", "```hi``` there", "```python\nprint({})\n```", "```\n\n text\n```", "[1]" })
+                foreach (var chunk in new[] { 1, 3, 10_000 }) data.Add(chunk, raw);
+            return data;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Plain))]
+    public void Plain_text_passes_unchanged_when_asked_for(int chunk, string raw)
+    {
+        var f = Read(raw, chunk, plain: true);
+        Assert.Equal((raw, false, false), (f.Value, f.Done, f.IsJson));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(10_000)]
+    public void Prose_before_the_object_is_skipped_by_default(int chunk)
+    {
+        Assert.Equal("a", Read("Sure, {as asked}: {\"reply\":\"a\"}", chunk).Value);
+        var f = Read("just text", chunk);
+        Assert.Equal(("", false), (f.Value, f.IsJson));
     }
 }
 

@@ -55,71 +55,168 @@ public static class EmbeddingPrefixes
 }
 
 /// <summary>
-/// Relays one string field of a JSON object while the object is still streaming (achat ReplyStreamer).
-/// Push raw deltas; get back the decoded characters of the field's value as they arrive.
+/// Relays one top-level string field of a JSON object while the object is still streaming (achat ReplyStreamer).
+/// Push raw deltas; get back the decoded characters of the field's value as they arrive. Text before the
+/// object, such as prose or a code fence, is skipped; see <see cref="PassPlainText"/> for answers without one.
+/// Broken JSON never throws.
 /// </summary>
-public sealed class StreamingJsonField
+public sealed class StreamingJsonField(string fieldName)
 {
-    private readonly string _key;
-    private readonly StringBuilder _buffer = new();
-    private int _scan;
-    private int _state; // 0 looking for key, 1 in value, 2 done
+    private enum State { Start, Plain, Outside, Key, Value, Done }
+
+    private readonly StringBuilder _value = new();
+    private readonly StringBuilder _held = new(); // the start of the answer, until it is known to be JSON or plain text
+    private readonly StringBuilder _key = new();
+    private State _state = State.Start;
+    private int _ticks;        // length of the fence at the start of the answer
+    private bool _fenceLine;   // in the rest of the fence's line
+    private int _nested;       // open brackets inside a top-level value
+    private bool _inString;
     private bool _escape;
-    private string? _unicode;
+    private int _hexLeft;
+    private int _hex;
 
-    public StreamingJsonField(string fieldName) => _key = "\"" + fieldName + "\"";
+    /// <summary>
+    /// Pass an answer through unchanged when it isn't JSON: its first non-blank character, after an optional
+    /// ``` fence line, is not <c>{</c>. Off by default: such text is skipped until an object starts. An answer
+    /// that ends before this is decided (only blanks, or only a fence line) gives nothing.
+    /// </summary>
+    public bool PassPlainText { get; init; }
 
-    public bool Done => _state == 2;
+    /// <summary>The field's value was read to its end, or it is not a string. Never true for plain text.</summary>
+    public bool Done => _state == State.Done;
+
+    /// <summary>The start of a JSON object was found. It says nothing about the rest being valid.</summary>
+    public bool IsJson { get; private set; }
+
+    /// <summary>Everything <see cref="Push"/> has returned so far: the value, or its beginning when the answer was cut or broken.</summary>
+    public string Value => _value.ToString();
 
     public string Push(string delta)
     {
-        _buffer.Append(delta);
-        var output = new StringBuilder();
-        while (_scan < _buffer.Length && _state != 2)
+        var before = _value.Length;
+        foreach (var c in delta)
         {
-            if (_state == 0)
-            {
-                var s = _buffer.ToString();
-                var k = s.IndexOf(_key, StringComparison.Ordinal);
-                if (k < 0) return output.ToString();
-                var i = k + _key.Length;
-                while (i < s.Length && (char.IsWhiteSpace(s[i]) || s[i] == ':')) i++;
-                if (i >= s.Length) return output.ToString();
-                if (s[i] != '"') { _state = 2; return output.ToString(); }
-                _scan = i + 1;
-                _state = 1;
-                continue;
-            }
-            var c = _buffer[_scan++];
-            if (_unicode is not null)
-            {
-                _unicode += c;
-                if (_unicode.Length == 4)
-                {
-                    output.Append((char)Convert.ToInt32(_unicode, 16));
-                    _unicode = null;
-                }
-                continue;
-            }
-            if (_escape)
-            {
-                _escape = false;
-                switch (c)
-                {
-                    case 'n': output.Append('\n'); break;
-                    case 't': output.Append('\t'); break;
-                    case 'r': output.Append('\r'); break;
-                    case 'b': output.Append('\b'); break;
-                    case 'f': output.Append('\f'); break;
-                    case 'u': _unicode = ""; break;
-                    default: output.Append(c); break;
-                }
-                continue;
-            }
-            if (c == '\\') { _escape = true; continue; }
-            if (c == '"') { _state = 2; break; }
-            output.Append(c);
+            if (_state == State.Done) break;
+            Step(c);
         }
-        return output.ToString();
+        return _value.ToString(before, _value.Length - before);
+    }
+
+    private bool IsField => _key.Equals(fieldName);
+
+    private void Step(char c)
+    {
+        if (_inString) InString(c);
+        else if (_state == State.Plain) _value.Append(c);
+        else if (_state == State.Start && PassPlainText) Start(c);
+        else if (_state is State.Start or State.Outside) { if (c == '{') Open(); }
+        else if (_nested > 0) Nested(c);
+        else if (_state == State.Key) KeyPosition(c);
+        else ValuePosition(c);
+    }
+
+    private void Open()
+    {
+        IsJson = true;
+        _held.Clear();
+        _state = State.Key;
+        _key.Clear();
+    }
+
+    private void Start(char c)
+    {
+        if (c == '{' && _ticks is 0 or >= 3) { Open(); return; }
+        _held.Append(c);
+        if (_fenceLine)
+        {
+            if (c == '\n') _fenceLine = false;
+            if (c != '`') return; // a backtick after the language: inline code, not a fence
+        }
+        else if (c == '`' && (_ticks == 0 || _held[^2] == '`'))
+        {
+            _ticks++;
+            return;
+        }
+        else if (_ticks >= 3 && _held[^2] == '`')
+        {
+            _fenceLine = c != '\n';
+            return;
+        }
+        else if (_ticks is 0 or >= 3 && char.IsWhiteSpace(c)) return;
+        _state = State.Plain;
+        _value.Append(_held);
+        _held.Clear();
+    }
+
+    private void KeyPosition(char c)
+    {
+        switch (c)
+        {
+            case '"': _key.Clear(); _inString = true; break;
+            case ':': _state = State.Value; break;
+            case '}': _state = State.Outside; break;
+            case '{': _key.Clear(); break; // never valid here: "{{" or a brace in prose, so the object starts now
+        }
+    }
+
+    private void ValuePosition(char c)
+    {
+        if (char.IsWhiteSpace(c) || c == ':') return;
+        if (c == '"') _inString = true;
+        else if (IsField) _state = State.Done;
+        else if (c is '{' or '[') _nested = 1;
+        else if (c == ',') _state = State.Key;
+        else if (c == '}') _state = State.Outside;
+    }
+
+    private void Nested(char c)
+    {
+        if (c == '"') _inString = true;
+        else if (c is '{' or '[') _nested++;
+        else if (c is '}' or ']' && --_nested == 0) _state = State.Key;
+    }
+
+    private void InString(char c)
+    {
+        if (_hexLeft > 0)
+        {
+            if (char.IsAsciiHexDigit(c))
+            {
+                _hex = _hex * 16 + Convert.ToInt32(c.ToString(), 16);
+                if (--_hexLeft == 0) Char((char)_hex);
+                return;
+            }
+            _hexLeft = 0;
+            Char('\uFFFD'); // a broken \u escape; c itself is read as usual, it may end the string
+        }
+        if (_escape)
+        {
+            _escape = false;
+            switch (c)
+            {
+                case 'n': Char('\n'); break;
+                case 't': Char('\t'); break;
+                case 'r': Char('\r'); break;
+                case 'b': Char('\b'); break;
+                case 'f': Char('\f'); break;
+                case 'u': _hexLeft = 4; _hex = 0; break;
+                default: Char(c); break;
+            }
+        }
+        else if (c == '\\') _escape = true;
+        else if (c != '"') Char(c);
+        else
+        {
+            _inString = false;
+            // After a top-level value comes a key, also when the model forgot the comma.
+            if (_state == State.Value && _nested == 0) _state = IsField ? State.Done : State.Key;
+        }
+    }
+
+    private void Char(char c)
+    {
+        if (_state == State.Key) _key.Append(c);
+        else if (_nested == 0 && IsField) _value.Append(c);
     }
 }

@@ -1,5 +1,13 @@
 # Release Notes
 
+## v0.1.3 — 2026-12-20
+
+- feat: `StreamingJsonField.PassPlainText` passes an answer that isn't JSON through unchanged
+- feat: `StreamingJsonField.IsJson` and `Value`: whether a JSON object was found, and the text read so far, for answers that were stopped or broken
+- fix: `StreamingJsonField` reads only a top-level key, not the same name in a nested object or inside a string
+- fix: `StreamingJsonField` no longer throws on a malformed `\u` escape; it gives U+FFFD
+- fix: `StreamingJsonField` no longer rereads everything on each push while it looks for the key
+
 ## v0.1.2 — 2026-12-20
 
 - feat: streams tell that the model has finished as soon as the provider says so, before usage arrives: `LlmStreamChunk.FinishReason` and `RawFinishReason` on a chunk of their own, for every provider

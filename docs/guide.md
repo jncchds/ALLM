@@ -39,6 +39,8 @@ Check `IsTruncated` first (LLM-006). Then `JsonExtract.Find`, `LenientJson` for 
 
 `LlmStreamChunk.FinishReason` arrives on a chunk of its own after the last delta, when the model has finished; `Completed` follows with usage, sometimes noticeably later. If the user stops in between, the text is already complete, so count it as completed and not as stopped. Cancelling still throws `OperationCanceledException` and the call is recorded as cancelled, without usage.
 
+To show one field of a JSON answer while it streams, push each `TextDelta` into a `StreamingJsonField("reply")` and show what it returns. With `PassPlainText = true` an answer that ignored the format is shown as it is. `Value` keeps the text so far if the stream is stopped.
+
 ## Downloading a model (Ollama)
 
 ```csharp
