@@ -22,6 +22,14 @@ public sealed class ResponseBuilder(LlmRequest request)
     public LlmFinishReason? Finish { get; set; }
     public LlmUsage? Usage { get; set; }
     public string? Model { get; set; }
+
+    /// <summary>OpenAI-shaped providers: <c>system_fingerprint</c>. Setting null or "" keeps the one already seen, so every chunk can be passed in.</summary>
+    public string? SystemFingerprint
+    {
+        get;
+        set { if (!string.IsNullOrEmpty(value)) field = value; }
+    }
+
     public int? HttpStatus { get; set; } = 200;
 
     private sealed class ToolCallParts
@@ -143,6 +151,7 @@ public sealed class ResponseBuilder(LlmRequest request)
             RawFinishReason = RawFinish,
             Usage = Usage,
             Model = Model,
+            SystemFingerprint = SystemFingerprint,
             HttpStatus = HttpStatus,
             Notes = Notes.ToList(),
             ReasoningBlocks = _blocks.Count > 0 ? _blocks.ToList() : null,

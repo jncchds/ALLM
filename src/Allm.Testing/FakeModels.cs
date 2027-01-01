@@ -85,6 +85,10 @@ public sealed record FakeReply
     public int OutputTokens { get; init; } = 7;
     public int? ReasoningTokens { get; init; }
     public string? Model { get; init; }
+
+    /// <summary>OpenAI-shaped: <c>system_fingerprint</c>, on the answer or on every chunk of a stream. Null sends none.</summary>
+    public string? SystemFingerprint { get; init; }
+
     public FakeQuirk Quirks { get; init; }
 
     public FakeErrorKind? Error { get; init; }

@@ -70,7 +70,8 @@ public sealed record LlmEndpoint
     public IReadOnlyDictionary<string, string>? Headers { get; init; }
 
     /// <summary>
-    /// When true the recorder receives request and response bodies (images replaced by a marker).
+    /// When true the recorder receives request and response bodies, in Allm's form and as sent on
+    /// the wire (images replaced by a marker).
     /// Off by default (D9).
     /// </summary>
     public bool RecordBodies { get; init; }
@@ -319,6 +320,12 @@ public sealed record LlmResponse
 
     /// <summary>The model that answered (OpenRouter fallbacks may differ from the one asked for).</summary>
     public string? Model { get; init; }
+
+    /// <summary>
+    /// OpenAI-shaped APIs: the <c>system_fingerprint</c> the provider sent, which names the backend build that
+    /// answered. Null when it sent none, as the other APIs never do.
+    /// </summary>
+    public string? SystemFingerprint { get; init; }
 
     public int? HttpStatus { get; init; }
 

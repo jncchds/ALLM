@@ -244,6 +244,7 @@ public sealed class OpenAiCompatibleProvider : ILlmProvider
         b.RawFinish = Str(choice, "finish_reason");
         b.Usage = ReadUsage(root);
         b.Model = Str(root, "model") ?? model;
+        b.SystemFingerprint = Str(root, "system_fingerprint");
         return b.Build();
     }
 
@@ -261,6 +262,7 @@ public sealed class OpenAiCompatibleProvider : ILlmProvider
             var root = doc.RootElement;
             if (ReadUsage(root) is { } usage) b.Usage = usage;
             if (Str(root, "model") is { } m) b.Model = m;
+            b.SystemFingerprint = Str(root, "system_fingerprint");
             if (!root.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array) continue;
             foreach (var choice in choices.EnumerateArray())
             {

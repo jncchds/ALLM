@@ -27,6 +27,9 @@ public sealed record LlmCallRecord
     /// <summary>The model the provider says answered.</summary>
     public string? Model { get; init; }
 
+    /// <summary><see cref="LlmResponse.SystemFingerprint"/> of the answer. Null when the provider sent none or the call failed.</summary>
+    public string? SystemFingerprint { get; init; }
+
     public required DateTimeOffset StartedAt { get; init; }
     public required TimeSpan Duration { get; init; }
     public required LlmCallStatus Status { get; init; }
@@ -54,6 +57,20 @@ public sealed record LlmCallRecord
 
     /// <summary>The answer text and reasoning, or the raw error body. Only when bodies are recorded.</summary>
     public string? ResponseBody { get; init; }
+
+    /// <summary>
+    /// Chat: the JSON sent to the provider, tool schemas included, in the last attempt made. Images and audio are
+    /// replaced by a marker; the rest is character for character what was sent. Headers and keys are not in it.
+    /// Only when bodies are recorded; null when no request was made.
+    /// </summary>
+    public string? WireRequest { get; init; }
+
+    /// <summary>
+    /// Chat: what the provider answered to <see cref="WireRequest"/>, error bodies included; for a stream, the
+    /// raw stream text. A call that stopped early has what was received until then, null when that was nothing.
+    /// Images and audio are replaced by a marker. Only when bodies are recorded.
+    /// </summary>
+    public string? WireResponse { get; init; }
 
     /// <summary>The exception, for failed calls. Its message carries no request content.</summary>
     public Exception? Exception { get; init; }

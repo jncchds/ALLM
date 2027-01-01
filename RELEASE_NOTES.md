@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.1.4 — 2027-01-01
+
+- feat: `LlmResponse.SystemFingerprint` and `LlmCallRecord.SystemFingerprint`: the `system_fingerprint` an OpenAI-shaped provider sent, streamed or not
+- feat: `LlmCallRecord.WireRequest` and `WireResponse`: the JSON as sent to and received from the provider, for chat with every provider, failures included. Only with `RecordBodies`; images, audio and keys are left out
+- feat: `FakeReply.SystemFingerprint` in `FakeLlmServer`
+- fix: a provider that keeps answering 429 with `Retry-After` no longer makes a call retry forever; `MaxRateLimitRetries` counts those too (fixes LLM-005)
+
 ## v0.1.3 — 2026-12-20
 
 - feat: `StreamingJsonField.PassPlainText` passes an answer that isn't JSON through unchanged

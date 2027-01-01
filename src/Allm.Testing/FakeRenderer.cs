@@ -104,6 +104,7 @@ internal static class FakeRenderer
             ["created"] = Created.ToUnixTimeSeconds(),
             ["model"] = ModelOf(req, reply),
         };
+        if (reply.SystemFingerprint is { } fingerprint) root["system_fingerprint"] = fingerprint;
         if (reply.Quirks.HasFlag(FakeQuirk.EmptyChoices))
         {
             root["choices"] = new JsonArray();
@@ -416,6 +417,8 @@ internal static class FakeRenderer
                 ["id"] = "chatcmpl-fake", ["object"] = "chat.completion.chunk", ["created"] = Created.ToUnixTimeSeconds(),
                 ["model"] = model, ["choices"] = new JsonArray(), ["usage"] = OpenAiUsage(reply),
             }));
+        if (reply.SystemFingerprint is { } fingerprint)
+            list = list.Select(e => "data: {\"system_fingerprint\":" + JsonValue.Create(fingerprint).ToJsonString() + "," + e["data: {".Length..]).ToList();
         list.Add("data: [DONE]\n\n");
         return list;
     }

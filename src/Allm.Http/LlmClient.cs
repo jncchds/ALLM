@@ -129,7 +129,9 @@ public sealed class LlmClient : ILlmChatClient, ILlmEmbeddingClient, ILlmModelLi
                     s.Cts.CancelAfter(Endpoint.EffectiveTimeout);
                     s.Enumerator = Provider.StreamAsync(s.Request, s.Model, s.Cts.Token).GetAsyncEnumerator(s.Cts.Token);
                 }
-                if (!await s.Enumerator.MoveNextAsync().ConfigureAwait(false))
+                bool has;
+                using (WireCapture.Use(call.Wire)) has = await s.Enumerator.MoveNextAsync().ConfigureAwait(false);
+                if (!has)
                     throw new LlmException(LlmErrorKind.BadResponse, $"{Endpoint}: the stream ended without a final chunk.");
                 var chunk = s.Enumerator.Current;
                 s.Yielded++;
@@ -468,6 +470,7 @@ public sealed class LlmClient : ILlmChatClient, ILlmEmbeddingClient, ILlmModelLi
             cts.CancelAfter(timeout);
             try
             {
+                using var wire = WireCapture.Use(call.Wire);
                 return await attempt(cts.Token).ConfigureAwait(false);
             }
             catch (Exception e)
@@ -502,7 +505,8 @@ public sealed class LlmClient : ILlmChatClient, ILlmEmbeddingClient, ILlmModelLi
         switch (e.Kind)
         {
             case LlmErrorKind.RateLimited when rate < Endpoint.MaxRateLimitRetries:
-                return e.RetryAfter ?? Backoff(rate++);
+                var wait = Backoff(rate++); // counted also when the server names the wait
+                return e.RetryAfter ?? wait;
             case LlmErrorKind.Busy or LlmErrorKind.ServerError or LlmErrorKind.Timeout or LlmErrorKind.Unreachable when busy < Endpoint.MaxRetries:
                 var b = Backoff(busy++);
                 return e.RetryAfter is { } r && r > b ? r : b;
@@ -521,6 +525,9 @@ public sealed class LlmClient : ILlmChatClient, ILlmEmbeddingClient, ILlmModelLi
         private readonly long _start = Stopwatch.GetTimestamp();
         private readonly DateTimeOffset _startedAt = DateTimeOffset.UtcNow;
         public LlmOperation Operation { get; } = operation;
+
+        /// <summary>Set only when somebody will read the bodies: nothing is captured otherwise.</summary>
+        public WireCapture? Wire { get; } = bodies && client._options.Recorder is not null ? new WireCapture() : null;
         public string? Purpose { get; } = purpose;
         public string? Model { get; set; }
         public string? AnsweredModel { get; set; }
@@ -573,6 +580,7 @@ public sealed class LlmClient : ILlmChatClient, ILlmEmbeddingClient, ILlmModelLi
                     Duration = Stopwatch.GetElapsedTime(_start),
                     Status = Status,
                     Attempts = Math.Max(Attempts, Status == LlmCallStatus.Ok ? 1 : 0),
+                    SystemFingerprint = r?.SystemFingerprint,
                     Usage = r?.Usage ?? Usage,
                     FinishReason = r?.FinishReason,
                     ToolCallCount = r?.ToolCalls.Count ?? 0,
@@ -583,6 +591,8 @@ public sealed class LlmClient : ILlmChatClient, ILlmEmbeddingClient, ILlmModelLi
                     Notes = r?.Notes ?? Notes,
                     RequestBody = bodies && Request is not null ? BodyRecorder.Request(Request) : null,
                     ResponseBody = bodies ? (r is not null ? BodyRecorder.Response(r) : Error?.ErrorBody) : null,
+                    WireRequest = Wire?.Request(client.Endpoint.ApiKey),
+                    WireResponse = Wire?.Response(client.Endpoint.ApiKey),
                     Exception = Status == LlmCallStatus.Failed ? Error : null,
                 };
                 await recorder.RecordAsync(record).ConfigureAwait(false);

@@ -147,7 +147,7 @@ public sealed class OpenAiProvider : ILlmProvider
         if (c is null || !HasChoices(body))
             throw new LlmException(LlmErrorKind.BadResponse, $"{Endpoint}: the answer has no choices.") { HttpStatus = raw.Status };
 
-        var b = new ResponseBuilder(request) { HttpStatus = raw.Status, Model = c.Model ?? model };
+        var b = new ResponseBuilder(request) { HttpStatus = raw.Status, Model = c.Model ?? model, SystemFingerprint = c.SystemFingerprint };
         b.AddText(string.Concat(c.Content.Where(p => p.Kind == ChatMessageContentPartKind.Text).Select(p => p.Text)));
         if (!string.IsNullOrEmpty(c.Refusal)) b.Notes.Add("refusal: " + c.Refusal);
         b.AddReasoning(ReasoningFromBody(body)); // OpenAI sends none; OpenAI-shaped servers behind this kind may.
@@ -183,6 +183,7 @@ public sealed class OpenAiProvider : ILlmProvider
             any = true;
             if (ErrorFromPatch(u) is { } streamError) throw streamError; // LLM-007: error event inside the stream
             if (!string.IsNullOrEmpty(u.Model)) b.Model = u.Model;
+            b.SystemFingerprint = u.SystemFingerprint;
             if (u.Usage is { } usage) b.Usage = Usage(usage);
             if (u.FinishReason is { } f)
             {

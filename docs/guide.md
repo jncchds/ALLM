@@ -57,6 +57,14 @@ await foreach (var p in client.PullAsync("qwen3:8b", ct))
 
 Implement `ILlmCallRecorder` and write to your own table. Records hold the model, duration, status, tokens and notes. Prompts and answers are in them only with `RecordBodies = true`, and images and keys never are. If you store bodies, delete them after a while (LLM-024).
 
+Each record with bodies has them twice. `RequestBody` and `ResponseBody` are Allm's own form, the same for every provider. `WireRequest` and `WireResponse` (chat only) are what went over the wire, to debug a prompt:
+
+- They are the JSON as sent and received, tool schemas included, for the last attempt. Only images, audio and other base64 files are replaced, by `(image not recorded)`.
+- A failed call has the request that failed and the provider's error body. After a timeout `WireResponse` is null, or what a stream had sent until it stalled.
+- For a stream `WireResponse` is the raw stream text. Recording it doesn't delay the chunks.
+
+`SystemFingerprint`, on the record and on `LlmResponse`, is the `system_fingerprint` of OpenAI-shaped providers. Many send none; it is null then. Store it beside `Model` when you need to know which build answered.
+
 ## Caching answers
 
 Include the model, the prompt version and all inputs in the cache key (LLM-023).

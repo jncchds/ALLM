@@ -43,7 +43,8 @@ public static class AllmHttp
 
 /// <summary>
 /// Turns every non-success response into an <see cref="LlmException"/> before an SDK sees it, so
-/// raw and SDK providers classify errors the same way. Never disposes the inner handler.
+/// raw and SDK providers classify errors the same way, and keeps the bodies of calls that record them
+/// (<see cref="LlmCallRecord.WireRequest"/>). Never disposes the inner handler.
 /// </summary>
 public sealed class ErrorCaptureHandler(string provider) : DelegatingHandler
 {
@@ -56,15 +57,18 @@ public sealed class ErrorCaptureHandler(string provider) : DelegatingHandler
             ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, ambient)
             : null;
         var ct = linked?.Token ?? cancellationToken;
+        WireCapture.Exchange? exchange = null;
         HttpResponseMessage response;
         try
         {
+            if (WireCapture.Current is { } capture) exchange = await capture.BeginAsync(request, ct).ConfigureAwait(false);
             response = await base.SendAsync(request, ct).ConfigureAwait(false);
         }
         catch (Exception e) when (e is HttpRequestException or IOException && !ct.IsCancellationRequested)
         {
             throw ErrorClassifier.FromTransport(e, provider);
         }
+        if (exchange is not null) response.Content = new CapturedContent(response.Content, exchange);
         if (response.IsSuccessStatusCode)
         {
             // A cancelled call (user stop or Allm's idle timer) must not wait on a stalled body
